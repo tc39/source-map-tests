@@ -82,13 +82,13 @@ test("source-map: sourceRoot is applied", async () => {
 test("source-map: a null source is reported as the URL <base>null, untranslated", async () => {
   const result = await runTest(byName["source-map"], find("sourcesNullSourcesContentNonNull"));
   assert.equal(result.outcome, "fail");
-  assert.match(result.detail, /got \{"source":"https:\/\/test\.invalid\/dir\/null"/);
+  assert.match(result.detail, /: source: expected null, got "<map dir>\/null"$/);
 });
 
 test("trace-mapping: a null source is reported as the URL <base>, untranslated", async () => {
   const result = await runTest(byName["trace-mapping"], find("sourcesNullSourcesContentNonNull"));
   assert.equal(result.outcome, "fail");
-  assert.match(result.detail, /got \{"source":"https:\/\/test\.invalid\/dir\/"/);
+  assert.match(result.detail, /: source: expected null, got "<map dir>\/"$/);
 });
 
 test("trace-mapping: sourceRoot is applied", async () => {

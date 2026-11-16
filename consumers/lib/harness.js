@@ -45,8 +45,24 @@ function expectedPosition(action, mapUrl) {
   };
 }
 
-const samePosition = (a, b) =>
-  a.source === b.source && a.line === b.line && a.column === b.column && a.name === b.name;
+// Sources under the synthetic map directory are shown relative to it, to keep
+// details short.
+const display = (field, value) =>
+  field === "source" && typeof value === "string" && value.startsWith(MAP_BASE_URL)
+    ? JSON.stringify("<map dir>/" + value.slice(MAP_BASE_URL.length))
+    : JSON.stringify(value);
+
+// Describes the fields in which two positions differ, or returns null if they
+// are the same.
+function describeMismatch(expected, actual) {
+  const differences = ["source", "line", "column", "name"]
+    .filter(field => expected[field] !== actual[field])
+    .map(
+      field =>
+        `${field}: expected ${display(field, expected[field])}, got ${display(field, actual[field])}`
+    );
+  return differences.length === 0 ? null : differences.join("; ");
+}
 
 export async function runTest(adapter, test) {
   const actions = test.testActions ?? [];
@@ -119,10 +135,7 @@ async function runAction(adapter, main, action, load) {
           mapUrl
         );
       }
-      const expected = expectedPosition(action, mapUrl);
-      return samePosition(position, expected)
-        ? null
-        : `expected ${JSON.stringify(expected)}, got ${JSON.stringify(position)}`;
+      return describeMismatch(expectedPosition(action, mapUrl), position);
     }
     case "checkIgnoreList": {
       const ignored = new Set(

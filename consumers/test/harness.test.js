@@ -131,7 +131,7 @@ test("checkMapping with the wrong column fails and names the action", async () =
     })
   );
   assert.equal(result.outcome, "fail");
-  assert.match(result.detail, /^action 0 \(checkMapping 0:9\): expected .*, got /);
+  assert.equal(result.detail, "action 0 (checkMapping 0:9): column: expected 2, got 3");
 });
 
 test("checkMapping with the wrong name fails", async () => {
@@ -143,6 +143,7 @@ test("checkMapping with the wrong name fails", async () => {
     })
   );
   assert.equal(result.outcome, "fail");
+  assert.match(result.detail, /: name: expected "foo", got "bar"$/);
 });
 
 test("the first failing action is the one reported", async () => {
@@ -177,6 +178,8 @@ test("a consumer that ignores sourceRoot fails", async () => {
     })
   );
   assert.equal(result.outcome, "fail");
+  // Sources under the synthetic map directory are shown relative to it.
+  assert.match(result.detail, /: source: expected "<map dir>\/root\/a\.js", got "<map dir>\/a\.js"$/);
 });
 
 test("a root-relative expectation resolves against the map URL's origin", async () => {
@@ -270,7 +273,7 @@ test("checkMappingTransitive stops at an unmapped hop and compares nulls", async
     testCase({ actions: [transitive([mapFile({}, "mid.js.map")])] })
   );
   assert.equal(result.outcome, "fail");
-  assert.match(result.detail, /got .*null/);
+  assert.match(result.detail, /: source: expected "<map dir>\/orig\.ts", got null; line: expected 5, got null; /);
 });
 
 test("an exception during lookup is an error, not a verdict", async () => {
