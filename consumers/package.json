@@ -4,5 +4,9 @@
   "scripts": {
     "test": "node --test",
     "matrix": "node run.js"
+  },
+  "dependencies": {
+    "@jridgewell/trace-mapping": "0.3.31",
+    "source-map": "0.8.0"
   }
 }
