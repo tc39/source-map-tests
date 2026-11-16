@@ -1,0 +1,117 @@
+name: Consumer matrix
+
+# Runs the tests against a few real source map consumers and reports how each
+# one responds, so that reviewers can see the effect of a change to the tests.
+# It is informational: consumer results never fail this workflow, and it must
+# not be made a required check. See consumers/README.md.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: consumer-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    name: Run tests against consumers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The change under review. Any failure up to "Run the matrix" means the
+      # matrix itself is broken, and fails the job.
+      - name: Check out the change
+        uses: actions/checkout@v6
+        with:
+          path: head
+          # Fetch all to count number of commits and compute pkg version
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: head/consumers/.node-version
+      - name: Build npm package
+        working-directory: head
+        run: node scripts/build-npm-package.js
+      - name: Install consumers
+        working-directory: head/consumers
+        run: npm ci
+      - name: Test the harness
+        working-directory: head/consumers
+        run: npm test
+      - name: Run the matrix
+        working-directory: head
+        run: node consumers/run.js --package npm-package --out "$RUNNER_TEMP/out/head.json"
+
+      # The baseline: the commit this pull request is being merged into, run
+      # with its own adapters and its own consumer versions. If it cannot be
+      # produced, the report says so and shows the full matrix instead.
+      - name: Find the baseline commit
+        id: base
+        if: github.event_name == 'pull_request'
+        working-directory: head
+        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+      - name: Check out the baseline
+        id: checkout-base
+        if: steps.base.outputs.sha
+        continue-on-error: true
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: base
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whether the baseline has the matrix
+        id: has-base
+        if: steps.checkout-base.outcome == 'success'
+        run: |
+          if [ -f base/consumers/run.js ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up the baseline's Node version
+        id: node-base
+        if: steps.has-base.outputs.found == 'true'
+        continue-on-error: true
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: base/consumers/.node-version
+      - name: Run the baseline matrix
+        id: run-base
+        if: steps.node-base.outcome == 'success'
+        continue-on-error: true
+        working-directory: base
+        run: |
+          node scripts/build-npm-package.js
+          npm ci --prefix consumers
+          node consumers/run.js --package npm-package --out "$RUNNER_TEMP/out/base.json"
+      - name: Discard an incomplete baseline
+        if: steps.run-base.outcome == 'failure'
+        run: rm -f "$RUNNER_TEMP/out/base.json"
+
+      - name: Write the job summary
+        working-directory: head
+        run: |
+          node consumers/render.js \
+            --head "$RUNNER_TEMP/out/head.json" \
+            --base "$RUNNER_TEMP/out/base.json" \
+            --summary-out "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # The results are uploaded so that the pull request comment can be
+      # rendered from them by a separate workflow.
+      - name: Record the pull request number
+        if: github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "$PR_NUMBER" > "$RUNNER_TEMP/out/pr-number.txt"
+      - name: Upload results
+        uses: actions/upload-artifact@v7
+        with:
+          name: consumer-matrix
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 7
