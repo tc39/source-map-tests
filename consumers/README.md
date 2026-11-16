@@ -23,6 +23,9 @@ request is being merged into, using that commit's adapters and consumer
 versions. If that commit has no matrix, or its run fails, the summary shows
 the full matrix and says that no baseline was available.
 
+A result counts as changed when its outcome changes. A test that fails before
+and after, but for a different reason, is not listed.
+
 ## Outcomes
 
 Each test has one outcome per consumer:
@@ -72,8 +75,11 @@ node render.js --head /tmp/head.json --summary-out /tmp/summary.md
 JSON. `render.js` turns results into markdown; give it `--base` with a second
 results file to see only what differs.
 
-`npm test` runs the harness's self-test, which uses a fake consumer, and smoke
-tests of the real adapters.
+`npm test` runs the harness's self-test, which uses a fake consumer, the
+renderer's tests, and smoke tests of the real adapters. The smoke tests use a
+frozen copy of a few tests (`test/fixtures/`), so that they keep passing when
+the repository's tests change. CI fails if `npm test` fails; it never fails
+because of how a consumer did.
 
 ## How sources are compared
 
@@ -100,8 +106,9 @@ and not a problem with a test:
   URL and does not apply `sourceRoot`. Node's own runner for these tests skips
   the test for that reason. Node does apply `sourceRoot` when it loads a map
   for a module itself, but the adapter uses the public class directly.
-- **`node` is `unsupported` on ignore-list tests.** `SourceMap` has no API for
-  the ignore list.
+- **`node` is `unsupported` on `ignoreListValid1`.** `SourceMap` has no API for
+  the ignore list, and this is the one test that inspects it. The other
+  ignore-list tests are invalid maps, which only need to be loaded.
 - **`source-map` fails `ignoreListValid1`.** The library reads only the older
   `x_google_ignoreList` field, not `ignoreList`.
 - **`source-map` and `trace-mapping` fail `sourcesNullSourcesContentNonNull`.**
@@ -109,8 +116,11 @@ and not a problem with a test:
   source. `source-map` reports a source named `null` and `trace-mapping`
   reports an empty one, each resolved against the map's URL. The adapters pass
   these through unchanged.
-- **Every consumer fails the valid `range-mappings` tests.** None of them
-  implements the proposal yet.
+- **Every consumer fails four of the `range-mappings` tests**
+  (`rangeMappingsVLQContinuationBit`, `rangeMappingsSimple`,
+  `rangeMappingsMultipleMappings`, `rangeMappingsNewline`). None of them
+  implements the proposal yet. The other valid tests in that suite pass because
+  their expectations happen to hold without range mappings.
 
 ## Adding a consumer
 
@@ -146,5 +156,33 @@ the same way. Add the adapter to `adapters/index.js`, its package to
 `package.json` with an exact version, and a few smoke tests to
 `test/adapters.test.js`.
 
-A consumer in another language can take part by producing the same results
-JSON that `run.js` writes; `lib/render.js` reads nothing else.
+## Results format
+
+`run.js` writes one JSON file, and `lib/render.js` reads nothing else:
+
+```json
+{
+  "schemaVersion": 1,
+  "consumers": [{ "name": "source-map", "version": "0.8.0" }],
+  "suites": [
+    {
+      "kind": "interpreting",
+      "name": "source-map-spec",
+      "tests": [
+        {
+          "name": "basicMapping",
+          "hash": "<SHA-256 of the test's entry in the built package>",
+          "results": {
+            "source-map": { "outcome": "pass" },
+            "node": { "outcome": "fail", "detail": "<why>" }
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+The `hash` is how a modified test is detected. A consumer written in another
+language could take part by producing its column of this file, though nothing
+merges such a file in yet.

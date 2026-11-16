@@ -12,6 +12,11 @@ const SCHEMA_VERSION = 1;
 const MAX_COMMENT_LENGTH = 60000;
 const MAX_TEXT_LENGTH = 200;
 const MAX_REMOVED_LISTED = 50;
+const MAX_RUN_URL_LENGTH = 500;
+// Bounds on the input, so that a crafted results file cannot make rendering
+// expensive or push the fixed parts of a comment past its length limit.
+const MAX_CONSUMERS = 20;
+const MAX_TESTS = 20000;
 
 const SYMBOLS = {
   pass: "✅",
@@ -28,7 +33,9 @@ const TRUNCATED = "Output truncated; see the full matrix in the job summary.";
 // Renders an untrusted string as an inert, single-line code span that cannot
 // break out of a table cell.
 function code(value) {
-  const text = String(value).replace(/[`|\r\n]/g, " ").slice(0, MAX_TEXT_LENGTH);
+  const text = String(value)
+    .replace(/[`|\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .slice(0, MAX_TEXT_LENGTH);
   return text.trim() === "" ? "` `" : "`" + text + "`";
 }
 
@@ -48,26 +55,41 @@ function validate(results) {
   if (!Array.isArray(results.consumers)) invalid("consumers is not an array");
   if (!Array.isArray(results.suites)) invalid("suites is not an array");
 
+  if (results.consumers.length > MAX_CONSUMERS) invalid(`more than ${MAX_CONSUMERS} consumers`);
   const consumers = results.consumers.map(consumer => {
-    if (!isObject(consumer) || typeof consumer.name !== "string") invalid("bad consumer entry");
-    return { name: consumer.name, version: String(consumer.version ?? "") };
+    if (
+      !isObject(consumer) ||
+      typeof consumer.name !== "string" ||
+      typeof consumer.version !== "string"
+    ) {
+      invalid("bad consumer entry");
+    }
+    return { name: consumer.name, version: consumer.version };
   });
+  const declared = new Set(consumers.map(consumer => consumer.name));
+  let testCount = 0;
   const suites = results.suites.map(suite => {
     if (!isObject(suite) || typeof suite.name !== "string") invalid("bad suite entry");
     if (!Array.isArray(suite.tests)) invalid("suite tests is not an array");
+    testCount += suite.tests.length;
+    if (testCount > MAX_TESTS) invalid(`more than ${MAX_TESTS} tests`);
     const tests = suite.tests.map(test => {
       if (!isObject(test) || typeof test.name !== "string") invalid("bad test entry");
       if (!isObject(test.results)) invalid("test results is not an object");
       const cells = Object.create(null);
       for (const [consumer, result] of Object.entries(test.results)) {
+        // Results for consumers that are not declared have no column.
+        if (!declared.has(consumer)) continue;
         if (!isObject(result)) invalid("bad result entry");
-        const outcome = Object.hasOwn(SYMBOLS, result.outcome) ? result.outcome : "error";
+        const known = typeof result.outcome === "string" && Object.hasOwn(SYMBOLS, result.outcome);
+        const outcome = known ? result.outcome : "error";
         cells[consumer] =
           typeof result.detail === "string" ? { outcome, detail: result.detail } : { outcome };
       }
-      return { name: test.name, hash: String(test.hash ?? ""), results: cells };
+      const hash = typeof test.hash === "string" ? test.hash : "";
+      return { name: test.name, hash, results: cells };
     });
-    return { kind: String(suite.kind ?? ""), name: suite.name, tests };
+    return { kind: typeof suite.kind === "string" ? suite.kind : "", name: suite.name, tests };
   });
   return { schemaVersion: SCHEMA_VERSION, consumers, suites };
 }
@@ -231,8 +253,9 @@ function deltaBlocks(delta, { includeDetails = true, maxRows = Infinity } = {}) 
   const rows = delta.rows.slice(0, maxRows);
   if (!delta.hasBaseline) {
     blocks.push("No baseline available; showing the full matrix.");
-  } else if (delta.rows.length === 0 && delta.removed.length === 0) {
-    blocks.push("No test results changed.");
+  } else if (delta.rows.length === 0) {
+    if (delta.removed.length === 0) blocks.push("No test results changed.");
+    // With no table there is no header to show a version change in.
     const versions = versionChanges(delta.columns);
     if (versions) blocks.push(versions);
   }
@@ -271,7 +294,9 @@ export function renderSummary(headInput, baseInput) {
 }
 
 const isPlainHttpsUrl = url =>
-  typeof url === "string" && /^https:\/\/[A-Za-z0-9._~\/:?#=&%+-]+$/.test(url);
+  typeof url === "string" &&
+  url.length <= MAX_RUN_URL_LENGTH &&
+  /^https:\/\/[A-Za-z0-9._~\/:?#=&%+-]+$/.test(url);
 
 export function renderComment(headInput, baseInput, { runUrl } = {}) {
   const head = validate(headInput);

@@ -379,3 +379,73 @@ test("the renderer imports only Node builtins", () => {
     }
   }
 });
+
+// Findings from review: inputs a fork could craft.
+
+test("an outcome that is not a string is an error, with the warning", () => {
+  const head = results({ tests: [{ name: "one", outcomes: { a: "pass", b: "pass" } }] });
+  head.suites[0].tests[0].results.a.outcome = ["error"];
+  head.suites[0].tests[0].results.b.outcome = ["pass"];
+  const base = results({ tests: [{ name: "one", outcomes: { a: "error", b: "error" } }] });
+  const delta = diffResults(head, base);
+  assert.deepEqual(delta.rows, []);
+  assert.match(renderComment(head, base, {}), /2 results are `error`/);
+});
+
+test("a result for a consumer that is not declared is ignored", () => {
+  const head = results({ consumers: [["a", "1"]], tests: [{ name: "one", outcomes: { a: "pass", ghost: "bogus" } }] });
+  const text = renderComment(head, null, {});
+  assert.doesNotMatch(text, /WARNING|ghost/);
+});
+
+test("parseResults rejects a non-string version and oversized inputs", () => {
+  const withConsumers = consumers => JSON.stringify({ schemaVersion: 1, consumers, suites: [] });
+  assert.throws(() => parseResults(withConsumers([{ name: "a", version: { toString: 1 } }])), /invalid results/);
+  const many = Array.from({ length: 21 }, (_, i) => ({ name: `c${i}`, version: "1" }));
+  assert.throws(() => parseResults(withConsumers(many)), /invalid results: more than 20 consumers/);
+  const tests = Array.from({ length: 20001 }, (_, i) => ({ name: `t${i}`, hash: "h", results: {} }));
+  assert.throws(
+    () => parseResults(JSON.stringify({ schemaVersion: 1, consumers: [], suites: [{ name: "s", tests }] })),
+    /invalid results: more than 20000 tests/
+  );
+});
+
+test("the comment stays within the limit with the most and longest consumers allowed", () => {
+  const long = prefix => prefix + "x".repeat(300);
+  const consumers = version => Array.from({ length: 20 }, (_, i) => [long(`c${i}-`), long(version)]);
+  const outcomes = Object.fromEntries(consumers("1").map(([name]) => [name, ["fail", long("d")]]));
+  const tests = Array.from({ length: 3000 }, (_, i) => ({ name: long(`t${i}-`), outcomes }));
+  const head = results({ consumers: consumers("2"), tests });
+  const noRows = renderComment(results({ consumers: consumers("2") }), results({ consumers: consumers("1") }), {});
+  assert.match(noRows, /^Consumer versions: /m);
+  assert.ok(noRows.length <= 60000, `length ${noRows.length}`);
+  for (const base of [null, results({ consumers: consumers("1"), tests: tests.slice(0, 1500).map(t => ({ ...t, name: "gone-" + t.name })) })]) {
+    const text = renderComment(head, base, { runUrl: "https://github.com/o/r/actions/runs/1" });
+    assert.ok(text.length <= 60000, `length ${text.length}`);
+  }
+});
+
+test("an overlong run URL is left out", () => {
+  const head = results({ tests: [bothPass("one")] });
+  const runUrl = "https://github.com/" + "a".repeat(600);
+  assert.doesNotMatch(renderComment(head, null, { runUrl }), /\]\(/);
+});
+
+test("a version change is reported even when the only other change is a removal", () => {
+  const head = results({ consumers: [["a", "2"], ["b", "2.0.0"]], tests: [bothPass("one")] });
+  const base = results({ consumers: [["a", "1"], ["b", "2.0.0"]], tests: [bothPass("one"), bothPass("gone")] });
+  const text = renderComment(head, base, {});
+  assert.match(text, /^Consumer versions: `a` `1` → `2`$/m);
+  assert.match(text, /^Removed: /m);
+  assert.doesNotMatch(text, /No test results changed/);
+});
+
+test("control and formatting characters are replaced", () => {
+  // Right-to-left override, zero-width space, NUL, line separator, tab.
+  const odd = [0x202e, 0x200b, 0x0000, 0x2028, 0x0009].map(c => String.fromCodePoint(c));
+  const name = `abc${odd[0]}def${odd[1]}${odd[2]}${odd[3]}ghi${odd[4]}jkl`;
+  const head = results({ tests: [{ name, outcomes: { a: "pass", b: "pass" } }] });
+  const text = renderComment(head, null, {});
+  assert.match(text, /`s \/ abc def   ghi jkl`/);
+  for (const character of odd) assert.ok(!text.includes(character));
+});

@@ -54,7 +54,7 @@ jobs:
         id: base
         if: github.event_name == 'pull_request'
         working-directory: head
-        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git rev-parse --verify --quiet HEAD^1)" >> "$GITHUB_OUTPUT"
       - name: Check out the baseline
         id: checkout-base
         if: steps.base.outputs.sha
@@ -92,6 +92,11 @@ jobs:
         if: steps.run-base.outcome == 'failure'
         run: rm -f "$RUNNER_TEMP/out/base.json"
 
+      # The baseline may have switched Node versions; the rest is the change's code.
+      - name: Return to the change's Node version
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: head/consumers/.node-version
       - name: Write the job summary
         working-directory: head
         run: |

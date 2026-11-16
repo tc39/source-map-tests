@@ -1,6 +1,12 @@
-// Smoke tests for the real adapters against the real built package. These pin
-// adapter behavior (API translation), not consumer conformance: each expected
-// outcome below is one that the consumer's own test runner also records.
+// Smoke tests for the real adapters. They check that each adapter translates
+// its consumer's API correctly: that a plain mapping is found, that an invalid
+// map is seen to be rejected, and so on.
+//
+// They run on a frozen copy of a few tests (fixtures/interpreting.json), not
+// on the repository's current tests, and they assert only what a correct
+// consumer always does. This matters because these tests gate the CI job: a
+// pull request that changes a test, or a consumer release that fixes a quirk,
+// must change the matrix, not break it.
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -10,27 +16,23 @@ import path from "node:path";
 import { before, test } from "node:test";
 
 import adapters from "../adapters/index.js";
-import { runSuites, runTest } from "../lib/harness.js";
+import { runTest } from "../lib/harness.js";
 import { loadInterpretingSuites } from "../lib/suites.js";
 
 const consumersDir = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(consumersDir, "..");
 const packageDir = path.join(repoRoot, "npm-package");
 
-let suites;
-before(() => {
-  execFileSync("node", ["scripts/build-npm-package.js"], { cwd: repoRoot, stdio: "pipe" });
-  suites = loadInterpretingSuites(packageDir);
-});
+const readJSON = file => JSON.parse(fs.readFileSync(file, "utf8"));
+const fixtures = readJSON(path.join(import.meta.dirname, "fixtures/interpreting.json")).tests;
+const pinned = readJSON(path.join(consumersDir, "package.json")).dependencies;
 
 const byName = Object.fromEntries(adapters.map(adapter => [adapter.name, adapter]));
 
 function find(name) {
-  for (const suite of suites) {
-    const found = suite.tests.find(t => t.name === name);
-    if (found) return found;
-  }
-  throw new Error(`no test named ${name}`);
+  const found = fixtures.find(t => t.name === name);
+  if (!found) throw new Error(`no fixture named ${name}`);
+  return found;
 }
 
 const outcome = async (adapterName, testName) =>
@@ -44,25 +46,25 @@ test("the adapters are listed in a fixed order", () => {
 });
 
 for (const name of ["source-map", "trace-mapping", "node"]) {
-  test(`${name}: has a version`, () => {
-    assert.match(byName[name].version, /^\d+\.\d+\.\d+/);
-  });
-
   test(`${name}: basicMapping passes`, async () => {
     assert.deepEqual(await runTest(byName[name], find("basicMapping")), { outcome: "pass" });
   });
 
-  test(`${name}: mappingsMissing is rejected`, async () => {
+  test(`${name}: a map without mappings is seen to be rejected`, async () => {
     assert.equal(await outcome(name, "mappingsMissing"), "pass");
+  });
+
+  test(`${name}: an unmapped position is not an error`, async () => {
+    assert.notEqual(await outcome(name, "sourcesNullSourcesContentNonNull"), "error");
   });
 }
 
-test("source-map: reports the pinned package version", () => {
-  assert.equal(byName["source-map"].version, "0.8.0");
+test("source-map: reports the version pinned in package.json", () => {
+  assert.equal(byName["source-map"].version, pinned["source-map"]);
 });
 
-test("trace-mapping: reports the pinned package version", () => {
-  assert.equal(byName["trace-mapping"].version, "0.3.31");
+test("trace-mapping: reports the version pinned in package.json", () => {
+  assert.equal(byName["trace-mapping"].version, pinned["@jridgewell/trace-mapping"]);
 });
 
 test("node: reports the running Node version", () => {
@@ -73,25 +75,11 @@ test("source-map: mappings are decoded eagerly, so a bad VLQ is rejected", async
   assert.equal(await outcome("source-map", "invalidVLQDueToNonBase64Character"), "pass");
 });
 
-test("source-map: sourceRoot is applied", async () => {
+test("source-map: sources are resolved with sourceRoot", async () => {
   assert.equal(await outcome("source-map", "sourceRootResolution"), "pass");
 });
 
-// Both libraries report a null entry in `sources` as a URL. The adapters pass
-// that through unchanged, so the matrix shows what a user of the library gets.
-test("source-map: a null source is reported as the URL <base>null, untranslated", async () => {
-  const result = await runTest(byName["source-map"], find("sourcesNullSourcesContentNonNull"));
-  assert.equal(result.outcome, "fail");
-  assert.match(result.detail, /: source: expected null, got "<map dir>\/null"$/);
-});
-
-test("trace-mapping: a null source is reported as the URL <base>, untranslated", async () => {
-  const result = await runTest(byName["trace-mapping"], find("sourcesNullSourcesContentNonNull"));
-  assert.equal(result.outcome, "fail");
-  assert.match(result.detail, /: source: expected null, got "<map dir>\/"$/);
-});
-
-test("trace-mapping: sourceRoot is applied", async () => {
+test("trace-mapping: sources are resolved with sourceRoot", async () => {
   assert.equal(await outcome("trace-mapping", "sourceRootResolution"), "pass");
 });
 
@@ -109,63 +97,69 @@ test("node: ignore-list tests are unsupported", async () => {
   assert.equal(await outcome("node", "ignoreListValid1"), "unsupported");
 });
 
-test("node: sourceRoot is not applied by the SourceMap class", async () => {
-  assert.equal(await outcome("node", "sourceRootResolution"), "fail");
-});
-
-test("node: an unmapped position is not an error", async () => {
-  assert.notEqual(await outcome("node", "sourcesNullSourcesContentNonNull"), "error");
-});
-
-test("no adapter produces an error cell on the current suites", async () => {
-  const results = await runSuites(adapters, suites);
-  const errors = [];
-  for (const suite of results.suites) {
-    for (const t of suite.tests) {
-      for (const [consumer, result] of Object.entries(t.results)) {
-        if (result.outcome === "error") {
-          errors.push(`${suite.name}/${t.name}/${consumer}: ${result.detail}`);
-        }
-      }
-    }
-  }
-  assert.deepEqual(errors, []);
+// run.js is exercised on the repository's current tests, whatever they are.
+let liveSuites;
+before(() => {
+  execFileSync("node", ["scripts/build-npm-package.js"], { cwd: repoRoot, stdio: "pipe" });
+  liveSuites = loadInterpretingSuites(packageDir);
 });
 
 const runCli = args =>
   spawnSync("node", [path.join(consumersDir, "run.js"), ...args], { encoding: "utf8" });
 
+const tmpOut = name =>
+  path.join(fs.mkdtempSync(path.join(os.tmpdir(), "consumers-run-")), name);
+
 test("run.js writes results for every suite and consumer", () => {
-  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "consumers-run-")), "head.json");
+  const out = tmpOut("head.json");
   const { status, stdout } = runCli(["--package", packageDir, "--out", out]);
   assert.equal(status, 0);
-  const results = JSON.parse(fs.readFileSync(out, "utf8"));
+  const results = readJSON(out);
   assert.equal(results.schemaVersion, 1);
   assert.deepEqual(
-    results.suites.map(s => s.name),
-    suites.map(s => s.name)
-  );
-  assert.deepEqual(
-    results.suites.map(s => s.tests.length),
-    suites.map(s => s.tests.length)
+    results.suites.map(s => [s.name, s.tests.length]),
+    liveSuites.map(s => [s.name, s.tests.length])
   );
   assert.deepEqual(
     results.consumers.map(c => c.name),
     ["source-map", "trace-mapping", "node"]
   );
   for (const name of ["source-map", "trace-mapping", "node"]) {
-    assert.match(stdout, new RegExp(`^${name} .*pass`, "m"));
+    assert.match(stdout, new RegExp(`^${name} .* pass, .* error$`, "m"));
+  }
+});
+
+test("run.js exits 0 whatever the outcomes, including errors", () => {
+  const packageWithOddTest = fs.mkdtempSync(path.join(os.tmpdir(), "consumers-pkg-"));
+  fs.mkdirSync(path.join(packageWithOddTest, "interpreting"));
+  fs.writeFileSync(
+    path.join(packageWithOddTest, "suites.json"),
+    JSON.stringify({ suites: [{ kind: "interpreting", file: "interpreting/odd.json" }] })
+  );
+  const odd = structuredClone(find("basicMapping"));
+  odd.testActions.push({ actionType: "checkSomethingNew" });
+  fs.writeFileSync(
+    path.join(packageWithOddTest, "interpreting/odd.json"),
+    JSON.stringify({ tests: [odd, find("sourceRootResolution")] })
+  );
+
+  const out = tmpOut("head.json");
+  assert.equal(runCli(["--package", packageWithOddTest, "--out", out]).status, 0);
+  const [oddResult, other] = readJSON(out).suites[0].tests;
+  for (const name of ["source-map", "trace-mapping", "node"]) {
+    assert.equal(oddResult.results[name].outcome, "error");
+    assert.notEqual(other.results[name].outcome, "error");
   }
 });
 
 test("run.js creates the output directory if needed", () => {
-  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "consumers-run-")), "a/b/head.json");
+  const out = tmpOut("a/b/head.json");
   assert.equal(runCli(["--package", packageDir, "--out", out]).status, 0);
   assert.ok(fs.existsSync(out));
 });
 
 test("run.js exits non-zero when the package cannot be read", () => {
-  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "consumers-run-")), "head.json");
+  const out = tmpOut("head.json");
   const { status, stderr } = runCli(["--package", "/nonexistent", "--out", out]);
   assert.notEqual(status, 0);
   assert.match(stderr, /suites\.json/);

@@ -1,0 +1,365 @@
+{
+  "tests": [
+    {
+      "name": "basicMapping",
+      "description": "Test a simple source map that has several valid mappings",
+      "sourceMapIsValid": true,
+      "baseFile": {
+        "path": "interpreting/resources/basic-mapping.js",
+        "content": "function foo(){return 42}function bar(){return 24}foo();bar();\n//# sourceMappingURL=basic-mapping.js.map\n"
+      },
+      "sourceMapFile": {
+        "path": "interpreting/resources/basic-mapping.js.map",
+        "content": "{\n  \"version\":3,\n  \"names\": [\"foo\",\"bar\"],\n  \"sources\": [\"basic-mapping-original.js\"],\n  \"mappings\":\"AAAA,SAASA,MACP,OAAO,EACT,CACA,SAASC,MACP,OAAO,EACT,CACAD,MACAC\"\n}\n"
+      },
+      "testActions": [
+        {
+          "actionType": "checkMapping",
+          "generatedLine": 0,
+          "generatedColumn": 0,
+          "originalSource": "basic-mapping-original.js",
+          "originalLine": 0,
+          "originalColumn": 0,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "generatedLine": 0,
+          "generatedColumn": 9,
+          "originalSource": "basic-mapping-original.js",
+          "originalLine": 0,
+          "originalColumn": 9,
+          "mappedName": "foo"
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 15,
+          "originalLine": 1,
+          "originalColumn": 2,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 22,
+          "originalLine": 1,
+          "originalColumn": 9,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 24,
+          "originalLine": 2,
+          "originalColumn": 0,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 25,
+          "originalLine": 3,
+          "originalColumn": 0,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "generatedLine": 0,
+          "generatedColumn": 34,
+          "originalSource": "basic-mapping-original.js",
+          "originalLine": 3,
+          "originalColumn": 9,
+          "mappedName": "bar"
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 40,
+          "originalLine": 4,
+          "originalColumn": 2,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 47,
+          "originalLine": 4,
+          "originalColumn": 9,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 49,
+          "originalLine": 5,
+          "originalColumn": 0,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 50,
+          "originalLine": 6,
+          "originalColumn": 0,
+          "mappedName": "foo"
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 56,
+          "originalLine": 7,
+          "originalColumn": 0,
+          "mappedName": "bar"
+        }
+      ]
+    },
+    {
+      "name": "mappingsMissing",
+      "description": "Test a source map that is missing a necessary mappings field",
+      "sourceMapIsValid": false,
+      "baseFile": {
+        "path": "interpreting/resources/mappings-missing.js",
+        "content": "//# sourceMappingURL=mappings-missing.js.map\n"
+      },
+      "sourceMapFile": {
+        "path": "interpreting/resources/mappings-missing.js.map",
+        "content": "{\n  \"version\" : 3,\n  \"names\": [\"foo\"],\n  \"sources\": [\"1.js\"],\n  \"sourcesContent\": [\"hello world\"]\n}\n"
+      },
+      "testActions": []
+    },
+    {
+      "name": "invalidVLQDueToNonBase64Character",
+      "description": "Test a source map that has a mapping with an invalid non-base64 character",
+      "sourceMapIsValid": false,
+      "baseFile": {
+        "path": "interpreting/resources/invalid-vlq-non-base64-char.js",
+        "content": "//# sourceMappingURL=invalid-vlq-non-base64-char.js.map\n"
+      },
+      "sourceMapFile": {
+        "path": "interpreting/resources/invalid-vlq-non-base64-char.js.map",
+        "content": "{\n  \"version\" : 3,\n  \"sources\": [],\n  \"names\": [],\n  \"mappings\": \"A$%?!\"\n}\n"
+      },
+      "testActions": []
+    },
+    {
+      "name": "sourceRootResolution",
+      "description": "Similar to basic mapping test, but test resoultion of sources with a sourceRoot field",
+      "sourceMapIsValid": true,
+      "baseFile": {
+        "path": "interpreting/resources/source-root-resolution.js",
+        "content": "function foo(){return 42}function bar(){return 24}foo();bar();\n//# sourceMappingURL=source-root-resolution.js.map\n"
+      },
+      "sourceMapFile": {
+        "path": "interpreting/resources/source-root-resolution.js.map",
+        "content": "{\n  \"version\": 3,\n  \"sourceRoot\": \"theroot\",\n  \"file\": \"source-root-resolution.js\",\n  \"names\": [\"foo\", \"bar\"],\n  \"sources\": [\"basic-mapping-original.js\"],\n  \"sourcesContent\": [\"function foo() {\\n return 42;\\n }\\n function bar() {\\n return 24;\\n }\\n foo();\\n bar();\"],\n  \"mappings\": \"AAAA,SAASA\"\n}\n"
+      },
+      "testActions": [
+        {
+          "actionType": "checkMapping",
+          "generatedLine": 0,
+          "generatedColumn": 0,
+          "originalSource": "theroot/basic-mapping-original.js",
+          "originalLine": 0,
+          "originalColumn": 0,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "generatedLine": 0,
+          "generatedColumn": 9,
+          "originalSource": "theroot/basic-mapping-original.js",
+          "originalLine": 0,
+          "originalColumn": 9,
+          "mappedName": "foo"
+        }
+      ]
+    },
+    {
+      "name": "sourcesNullSourcesContentNonNull",
+      "description": "Test a source map that has a null source but has a sourcesContent",
+      "sourceMapIsValid": true,
+      "baseFile": {
+        "path": "interpreting/resources/sources-null-sources-content-non-null.js",
+        "content": "function foo(){return 42}function bar(){return 24}foo();bar();\n//# sourceMappingURL=sources-null-sources-content-non-null.js.map\n"
+      },
+      "sourceMapFile": {
+        "path": "interpreting/resources/sources-null-sources-content-non-null.js.map",
+        "content": "{\n  \"version\":3,\n  \"names\": [\"foo\"],\n  \"sources\": [null],\n  \"sourcesContent\": [\"function foo()\\n{ return 42; }\\nfunction bar()\\n { return 24; }\\nfoo();\\nbar();\"],\n  \"mappings\":\"AAAA,SAASA\"\n}\n"
+      },
+      "testActions": [
+        {
+          "actionType": "checkMapping",
+          "generatedLine": 0,
+          "generatedColumn": 0,
+          "originalSource": null,
+          "originalLine": 0,
+          "originalColumn": 0,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "generatedLine": 0,
+          "generatedColumn": 9,
+          "originalSource": null,
+          "originalLine": 0,
+          "originalColumn": 9,
+          "mappedName": "foo"
+        }
+      ]
+    },
+    {
+      "name": "ignoreListValid1",
+      "description": "Test a source map with a simple valid ignore list",
+      "sourceMapIsValid": true,
+      "baseFile": {
+        "path": "interpreting/resources/ignore-list-valid-1.js",
+        "content": "//# sourceMappingURL=ignore-list-valid-1.js.map\n"
+      },
+      "sourceMapFile": {
+        "path": "interpreting/resources/ignore-list-valid-1.js.map",
+        "content": "{\n  \"version\" : 3,\n  \"sources\": [\"empty-original.js\"],\n  \"sourcesContent\": [\"\"],\n  \"mappings\": \"\",\n  \"names\": [],\n  \"ignoreList\": [0]\n}\n"
+      },
+      "testActions": [
+        {
+          "actionType": "checkIgnoreList",
+          "present": [
+            "empty-original.js"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "indexMapWithMissingFile",
+      "description": "Same as the basic mapping index map test but without the optional file field",
+      "sourceMapIsValid": true,
+      "baseFile": {
+        "path": "interpreting/resources/index-map-missing-file.js",
+        "content": "function foo(){return 42}function bar(){return 24}foo();bar();\n//# sourceMappingURL=index-map-missing-file.js.map\n"
+      },
+      "sourceMapFile": {
+        "path": "interpreting/resources/index-map-missing-file.js.map",
+        "content": "{\n  \"version\": 3,\n  \"sections\": [\n    {\n      \"offset\": { \"line\": 0, \"column\": 0 },\n      \"map\": {\n        \"version\": 3,\n        \"names\": [\"foo\",\"bar\"],\n        \"sources\": [\"basic-mapping-original.js\"],\n        \"mappings\": \"AAAA,SAASA,MACP,OAAO,EACT,CACA,SAASC,MACP,OAAO,EACT,CACAD,MACAC\"\n      }\n    }\n  ]\n}\n"
+      },
+      "testActions": [
+        {
+          "actionType": "checkMapping",
+          "generatedLine": 0,
+          "generatedColumn": 0,
+          "originalSource": "basic-mapping-original.js",
+          "originalLine": 0,
+          "originalColumn": 0,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "generatedLine": 0,
+          "generatedColumn": 9,
+          "originalSource": "basic-mapping-original.js",
+          "originalLine": 0,
+          "originalColumn": 9,
+          "mappedName": "foo"
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 15,
+          "originalLine": 1,
+          "originalColumn": 2,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 22,
+          "originalLine": 1,
+          "originalColumn": 9,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 24,
+          "originalLine": 2,
+          "originalColumn": 0,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 25,
+          "originalLine": 3,
+          "originalColumn": 0,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "generatedLine": 0,
+          "generatedColumn": 34,
+          "originalSource": "basic-mapping-original.js",
+          "originalLine": 3,
+          "originalColumn": 9,
+          "mappedName": "bar"
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 40,
+          "originalLine": 4,
+          "originalColumn": 2,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 47,
+          "originalLine": 4,
+          "originalColumn": 9,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 49,
+          "originalLine": 5,
+          "originalColumn": 0,
+          "mappedName": null
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 50,
+          "originalLine": 6,
+          "originalColumn": 0,
+          "mappedName": "foo"
+        },
+        {
+          "actionType": "checkMapping",
+          "originalSource": "basic-mapping-original.js",
+          "generatedLine": 0,
+          "generatedColumn": 56,
+          "originalLine": 7,
+          "originalColumn": 0,
+          "mappedName": "bar"
+        }
+      ]
+    }
+  ]
+}
