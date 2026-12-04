@@ -109,7 +109,7 @@ function columnsOf(head, base) {
   return columns;
 }
 
-export function diffResults(head, base) {
+function diffResults(head, base) {
   const columns = columnsOf(head, base);
   const baseTests = base ? indexTests(base) : new Map();
   const rows = [];

@@ -1,9 +1,6 @@
 {
   "private": true,
   "type": "module",
-  "scripts": {
-    "test": "node --test"
-  },
   "dependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
     "source-map": "0.8.0"

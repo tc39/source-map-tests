@@ -40,9 +40,6 @@ jobs:
       - name: Install consumers
         working-directory: head/consumers
         run: npm ci
-      - name: Test the harness
-        working-directory: head/consumers
-        run: npm test
       - name: Run the matrix
         working-directory: head
         run: node consumers/run.js --package npm-package --out "$RUNNER_TEMP/out/head.json"

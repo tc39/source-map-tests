@@ -8,15 +8,15 @@ import { hash } from "node:crypto";
 // Expected and actual sources are both resolved against the map's URL, so
 // consumers that return absolute URLs and consumers that return sources as
 // written are compared on equal terms.
-export const MAP_BASE_URL = "https://test.invalid/dir/";
+const MAP_BASE_URL = "https://test.invalid/dir/";
 
 const MAX_DETAIL_LENGTH = 300;
 
-export function mapUrlFor(testFile) {
+function mapUrlFor(testFile) {
   return MAP_BASE_URL + testFile.path.split("/").pop();
 }
 
-export function resolveSource(ref, mapUrl) {
+function resolveSource(ref, mapUrl) {
   if (ref === null || ref === undefined) return null;
   try {
     return new URL(ref, mapUrl).href;
@@ -64,7 +64,7 @@ function describeMismatch(expected, actual) {
   return differences.length === 0 ? null : differences.join("; ");
 }
 
-export async function runTest(adapter, test) {
+async function runTest(adapter, test) {
   const actions = test.testActions ?? [];
   if (
     !adapter.ignoreList &&

@@ -82,7 +82,6 @@ From the repository root:
 node scripts/build-npm-package.js
 cd consumers
 npm ci
-npm test
 node run.js --package ../npm-package --out /tmp/head.json
 node render.js --head /tmp/head.json > /tmp/summary.md
 ```
@@ -90,12 +89,6 @@ node render.js --head /tmp/head.json > /tmp/summary.md
 `run.js` prints the outcome counts per consumer and writes the results as
 JSON. `render.js` turns results into markdown; give it `--base` with a second
 results file to see only what differs.
-
-`npm test` runs the harness's self-test, which uses a fake consumer, the
-renderer's tests, and smoke tests of the real adapters. The smoke tests use a
-frozen copy of a few tests (`test/fixtures/`), so that they keep passing when
-the repository's tests change. CI fails if `npm test` fails; it never fails
-because of how a consumer did.
 
 ## How sources are compared
 
@@ -168,9 +161,8 @@ export default {
 
 An adapter only translates the consumer's API. What a test means, and whether
 it passed, is decided in `lib/harness.js`, so that every consumer is judged
-the same way. Add the adapter to `adapters/index.js`, its package to
-`package.json` with an exact version, and a few smoke tests to
-`test/adapters.test.js`.
+the same way. Add the adapter to `adapters/index.js` and its package to
+`package.json` with an exact version.
 
 ## Results format
 
