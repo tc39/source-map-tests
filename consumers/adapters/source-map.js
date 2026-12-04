@@ -1,14 +1,11 @@
 // Adapter for Mozilla's `source-map` library.
 
-import { createRequire } from "node:module";
 import { SourceMapConsumer } from "source-map";
-
-const require = createRequire(import.meta.url);
+import pkg from "source-map/package.json" with { type: "json" };
 
 export default {
   name: "source-map",
-  version: require("source-map/package.json").version,
-  supports: { ignoreList: true },
+  version: pkg.version,
 
   async load(mapText, mapUrl) {
     const consumer = await new SourceMapConsumer(mapText, mapUrl);

@@ -13,7 +13,7 @@ import { diffResults, parseResults, renderSummary } from "../lib/render.js";
 const consumersDir = path.resolve(import.meta.dirname, "..");
 
 // tests: [{ suite?, name, hash?, outcomes: { consumer: "pass" | ["fail", "detail"] } }]
-function results({ consumers = [["a", "1.0.0"], ["b", "2.0.0"]], tests = [] } = {}) {
+function rawResults({ consumers = [["a", "1.0.0"], ["b", "2.0.0"]], tests = [] } = {}) {
   const suites = new Map();
   for (const { suite = "s", name, hash = "h", outcomes } of tests) {
     if (!suites.has(suite)) suites.set(suite, { kind: "interpreting", name: suite, tests: [] });
@@ -34,6 +34,9 @@ function results({ consumers = [["a", "1.0.0"], ["b", "2.0.0"]], tests = [] } = 
     suites: [...suites.values()],
   };
 }
+
+// Results as the renderer takes them: validated.
+const results = options => parseResults(JSON.stringify(rawResults(options)));
 
 const bothPass = name => ({ name, outcomes: { a: "pass", b: "pass" } });
 const lines = text => text.split("\n");
@@ -189,14 +192,13 @@ test("a legend follows every table", () => {
 
 test("details go in a list under the table, not in cells", () => {
   const head = results({
-    tests: [{ name: "one", outcomes: { a: ["fail", "expected X, got Y"], b: ["lenient", "accepted invalid map"] } }],
+    tests: [{ name: "one", outcomes: { a: ["fail", "expected X, got Y"], b: "lenient" } }],
   });
   const base = results({ tests: [bothPass("one")] });
   const text = renderDelta(head, base);
   assert.doesNotMatch(tableRows(text)[0], /expected X/);
   assert.match(text, /^- `s \/ one` · `a`: `expected X, got Y`$/m);
-  // "accepted invalid map" is the same for every lenient cell; it is not listed.
-  assert.doesNotMatch(text, /accepted invalid map`/);
+  assert.doesNotMatch(text, /· `b`:/);
 });
 
 test("each outcome has its symbol", () => {
@@ -293,44 +295,43 @@ function tmpFile(name, content) {
   return file;
 }
 
-test("CLI writes the summary", () => {
-  const head = tmpFile("head.json", JSON.stringify(results({ tests: [bothPass("one")] })));
-  const summary = tmpFile("out/summary.md");
-  assert.equal(runCli(["--head", head, "--base", head, "--summary-out", summary]).status, 0);
-  const text = fs.readFileSync(summary, "utf8");
-  assert.match(text, /No test results changed\./);
-  assert.match(text, /<details>/);
+test("CLI prints the summary", () => {
+  const head = tmpFile("head.json", JSON.stringify(rawResults({ tests: [bothPass("one")] })));
+  const { status, stdout } = runCli(["--head", head, "--base", head]);
+  assert.equal(status, 0);
+  assert.match(stdout, /No test results changed\./);
+  assert.match(stdout, /<details>/);
 });
 
 test("CLI treats a missing, malformed, or mismatched base as no baseline", () => {
-  const head = tmpFile("head.json", JSON.stringify(results({ tests: [bothPass("one")] })));
+  const head = tmpFile("head.json", JSON.stringify(rawResults({ tests: [bothPass("one")] })));
   const bases = [
     tmpFile("missing.json"),
     tmpFile("bad.json", "{"),
-    tmpFile("v2.json", JSON.stringify({ ...results(), schemaVersion: 2 })),
+    tmpFile("v2.json", JSON.stringify({ ...rawResults(), schemaVersion: 2 })),
   ];
   for (const base of bases) {
-    const summary = tmpFile("summary.md");
-    const { status } = runCli(["--head", head, "--base", base, "--summary-out", summary]);
+    const { status, stdout } = runCli(["--head", head, "--base", base]);
     assert.equal(status, 0);
-    assert.match(fs.readFileSync(summary, "utf8"), /No baseline available/);
+    assert.match(stdout, /No baseline available/);
   }
 });
 
 test("CLI exits non-zero when head is malformed or missing", () => {
-  const summary = tmpFile("summary.md");
-  assert.notEqual(runCli(["--head", tmpFile("bad.json", "{"), "--summary-out", summary]).status, 0);
-  assert.notEqual(runCli(["--head", tmpFile("missing.json"), "--summary-out", summary]).status, 0);
-  assert.notEqual(runCli([]).status, 0);
-  assert.ok(!fs.existsSync(summary));
+  for (const args of [["--head", tmpFile("bad.json", "{")], ["--head", tmpFile("missing.json")], []]) {
+    const { status, stdout } = runCli(args);
+    assert.notEqual(status, 0);
+    assert.equal(stdout, "");
+  }
 });
 
 // Findings from review: malformed or hostile inputs.
 
 test("an outcome that is not a string is an error, with the warning", () => {
-  const head = results({ tests: [{ name: "one", outcomes: { a: "pass", b: "pass" } }] });
-  head.suites[0].tests[0].results.a.outcome = ["error"];
-  head.suites[0].tests[0].results.b.outcome = ["pass"];
+  const raw = rawResults({ tests: [{ name: "one", outcomes: { a: "pass", b: "pass" } }] });
+  raw.suites[0].tests[0].results.a.outcome = ["error"];
+  raw.suites[0].tests[0].results.b.outcome = ["pass"];
+  const head = parseResults(JSON.stringify(raw));
   const base = results({ tests: [{ name: "one", outcomes: { a: "error", b: "error" } }] });
   const delta = diffResults(head, base);
   assert.deepEqual(delta.rows, []);

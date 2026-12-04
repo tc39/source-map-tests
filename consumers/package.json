@@ -2,8 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test",
-    "matrix": "node run.js"
+    "test": "node --test"
   },
   "dependencies": {
     "@jridgewell/trace-mapping": "0.3.31",

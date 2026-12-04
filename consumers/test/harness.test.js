@@ -29,7 +29,6 @@ function fakeAdapter(overrides = {}) {
   return {
     name: "fake",
     version: "1.2.3",
-    supports: { ignoreList: true },
     calls,
     load(text, mapUrl) {
       calls.load++;
@@ -119,7 +118,7 @@ test("valid map that the consumer rejects fails", async () => {
 
 test("invalid map that the consumer accepts is lenient", async () => {
   const result = await runTest(fakeAdapter(), testCase({ valid: false }));
-  assert.deepEqual(result, { outcome: "lenient", detail: "accepted invalid map" });
+  assert.deepEqual(result, { outcome: "lenient" });
 });
 
 test("checkMapping with the wrong column fails and names the action", async () => {
@@ -202,7 +201,7 @@ test("an expected unmapped position matches an all-null answer", async () => {
 });
 
 test("checkIgnoreList is unsupported when the adapter has no ignore-list API", async () => {
-  const adapter = fakeAdapter({ supports: { ignoreList: false } });
+  const adapter = fakeAdapter({ ignoreList: undefined });
   const result = await runTest(
     adapter,
     testCase({ actions: [{ actionType: "checkIgnoreList", present: ["a.js"] }] })

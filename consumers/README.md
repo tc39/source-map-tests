@@ -84,7 +84,7 @@ cd consumers
 npm ci
 npm test
 node run.js --package ../npm-package --out /tmp/head.json
-node render.js --head /tmp/head.json --summary-out /tmp/summary.md
+node render.js --head /tmp/head.json > /tmp/summary.md
 ```
 
 `run.js` prints the outcome counts per consumer and writes the results as
@@ -146,7 +146,6 @@ A JavaScript consumer needs an adapter in `adapters/`, exporting:
 export default {
   name: "my-consumer", // the column name
   version: "1.2.3",
-  supports: { ignoreList: true },
 
   // Throw (or reject) if the consumer rejects the map. Decode the mappings
   // fully before returning, so that invalid mappings are reported here.
@@ -158,7 +157,8 @@ export default {
     return { source, line, column, name };
   },
 
-  // The sources in the ignore list. Only called if supports.ignoreList.
+  // Optional: the sources in the ignore list. Leave it out if the consumer
+  // has no ignore-list API.
   ignoreList(handle) {},
 
   // Optional: release the handle.

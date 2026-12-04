@@ -35,7 +35,8 @@ function invalid(what) {
 }
 
 // Checks the shape of a results object and returns a clean copy of it. An
-// outcome outside the known set becomes "error".
+// outcome outside the known set becomes "error". Everything else in this
+// module takes results that have been through here.
 function validate(results) {
   if (!isObject(results)) invalid("not an object");
   if (results.schemaVersion !== SCHEMA_VERSION) {
@@ -74,9 +75,9 @@ function validate(results) {
       const hash = typeof test.hash === "string" ? test.hash : "";
       return { name: test.name, hash, results: cells };
     });
-    return { kind: typeof suite.kind === "string" ? suite.kind : "", name: suite.name, tests };
+    return { name: suite.name, tests };
   });
-  return { schemaVersion: SCHEMA_VERSION, consumers, suites };
+  return { consumers, suites };
 }
 
 export function parseResults(text) {
@@ -108,7 +109,7 @@ function columnsOf(head, base) {
   return columns;
 }
 
-function diffValidated(head, base) {
+export function diffResults(head, base) {
   const columns = columnsOf(head, base);
   const baseTests = base ? indexTests(base) : new Map();
   const rows = [];
@@ -151,11 +152,6 @@ function diffValidated(head, base) {
   return { rows, removed, hasBaseline: base !== null, columns };
 }
 
-export function diffResults(head, base) {
-  const { rows, removed, hasBaseline } = diffValidated(validate(head), base ? validate(base) : null);
-  return { rows, removed, hasBaseline };
-}
-
 const symbol = outcome => (outcome === null ? ABSENT : SYMBOLS[outcome]);
 
 const testLabel = row => code(`${row.suite} / ${row.name}`);
@@ -187,14 +183,13 @@ function table(rows, columns, { withTags }) {
   return lines.join("\n") + "\n\n" + LEGEND;
 }
 
-// One line per cell that needs explaining. Lenient cells are left out: their
-// detail is always the same.
+// One line per cell that needs explaining.
 function detailList(rows, columns) {
   const lines = [];
   for (const row of rows) {
     for (const { name } of columns) {
       const cell = row.cells[name];
-      if (cell.detail !== undefined && cell.outcome !== "pass" && cell.outcome !== "lenient") {
+      if (cell.detail !== undefined) {
         lines.push(`- ${testLabel(row)} · ${code(name)}: ${code(cell.detail)}`);
       }
     }
@@ -253,27 +248,19 @@ function deltaBlocks(delta) {
   return blocks;
 }
 
-function headerBlocks(head) {
+export function renderSummary(head, base) {
   const blocks = ["### Consumer matrix", "Informational only. This never blocks a merge."];
   const warning = errorWarning(head);
   if (warning) blocks.push(warning);
-  return blocks;
-}
-
-const join = blocks => blocks.join("\n\n") + "\n";
-
-export function renderSummary(headInput, baseInput) {
-  const head = validate(headInput);
-  const base = baseInput ? validate(baseInput) : null;
-  const delta = diffValidated(head, base);
-  const blocks = [...headerBlocks(head), ...deltaBlocks(delta)];
+  const delta = diffResults(head, base);
+  blocks.push(...deltaBlocks(delta));
   if (delta.hasBaseline) {
-    const full = diffValidated(head, null);
+    const full = diffResults(head, null);
     blocks.push(
       `<details>\n<summary>Full matrix (${full.rows.length} tests)</summary>\n\n` +
         table(full.rows, full.columns, { withTags: false }) +
         "\n\n</details>"
     );
   }
-  return join(blocks);
+  return blocks.join("\n\n") + "\n";
 }

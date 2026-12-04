@@ -5,8 +5,6 @@ import { SourceMap } from "node:module";
 export default {
   name: "node",
   version: process.versions.node,
-  // `SourceMap` has no ignore-list API; its `payload` only echoes the input.
-  supports: { ignoreList: false },
 
   // The class takes no map URL and does not resolve sources.
   load(mapText) {
@@ -24,7 +22,6 @@ export default {
     };
   },
 
-  ignoreList() {
-    throw new Error("unsupported");
-  },
+  // No `ignoreList`: `SourceMap` has no ignore-list API; its `payload` only
+  // echoes the input.
 };

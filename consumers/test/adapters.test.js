@@ -45,7 +45,7 @@ test("the adapters are listed in a fixed order", () => {
   );
 });
 
-for (const name of ["source-map", "trace-mapping", "node"]) {
+for (const { name } of adapters) {
   test(`${name}: basicMapping passes`, async () => {
     assert.deepEqual(await runTest(byName[name], find("basicMapping")), { outcome: "pass" });
   });
@@ -124,7 +124,7 @@ test("run.js writes results for every suite and consumer", () => {
     results.consumers.map(c => c.name),
     ["source-map", "trace-mapping", "node"]
   );
-  for (const name of ["source-map", "trace-mapping", "node"]) {
+  for (const { name } of adapters) {
     assert.match(stdout, new RegExp(`^${name} .* pass, .* error$`, "m"));
   }
 });
@@ -146,7 +146,7 @@ test("run.js exits 0 whatever the outcomes, including errors", () => {
   const out = tmpOut("head.json");
   assert.equal(runCli(["--package", packageWithOddTest, "--out", out]).status, 0);
   const [oddResult, other] = readJSON(out).suites[0].tests;
-  for (const name of ["source-map", "trace-mapping", "node"]) {
+  for (const { name } of adapters) {
     assert.equal(oddResult.results[name].outcome, "error");
     assert.notEqual(other.results[name].outcome, "error");
   }

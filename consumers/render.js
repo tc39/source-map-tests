@@ -1,13 +1,12 @@
-// Renders results JSON as markdown.
+// Renders results JSON as markdown on standard output.
 //
-//   node render.js --head head.json [--base base.json] --summary-out summary.md
+//   node render.js --head head.json [--base base.json] > summary.md
 //
 // A base file that is missing, malformed, or of another schema version is
 // treated as "no baseline". A head file with any of those problems is an
 // error.
 
 import fs from "node:fs";
-import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { parseResults, renderSummary } from "./lib/render.js";
@@ -16,13 +15,10 @@ const { values } = parseArgs({
   options: {
     head: { type: "string" },
     base: { type: "string" },
-    "summary-out": { type: "string" },
   },
 });
-if (!values.head || !values["summary-out"]) {
-  console.error(
-    "usage: node render.js --head <results.json> [--base <results.json>] --summary-out <file>"
-  );
+if (!values.head) {
+  console.error("usage: node render.js --head <results.json> [--base <results.json>]");
   process.exit(2);
 }
 
@@ -37,6 +33,4 @@ if (values.base) {
   }
 }
 
-const out = values["summary-out"];
-fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
-fs.writeFileSync(out, renderSummary(head, base));
+process.stdout.write(renderSummary(head, base));

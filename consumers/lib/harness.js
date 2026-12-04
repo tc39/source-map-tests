@@ -2,7 +2,7 @@
 // each test. All test semantics live here; adapters only translate a
 // consumer's API (see ../README.md).
 
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 
 // Every map is loaded as if it were served from this URL plus its file name.
 // Expected and actual sources are both resolved against the map's URL, so
@@ -67,7 +67,7 @@ function describeMismatch(expected, actual) {
 export async function runTest(adapter, test) {
   const actions = test.testActions ?? [];
   if (
-    !adapter.supports.ignoreList &&
+    !adapter.ignoreList &&
     actions.some(action => action.actionType === "checkIgnoreList")
   ) {
     return { outcome: "unsupported", detail: "no ignore-list API" };
@@ -91,7 +91,7 @@ export async function runTest(adapter, test) {
         : { outcome: "pass" };
     }
     if (!test.sourceMapIsValid) {
-      return { outcome: "lenient", detail: "accepted invalid map" };
+      return { outcome: "lenient" };
     }
 
     for (const [index, action] of actions.entries()) {
@@ -153,7 +153,7 @@ async function runAction(adapter, main, action, load) {
   }
 }
 
-const hashOf = test => createHash("sha256").update(JSON.stringify(test)).digest("hex");
+const hashOf = test => hash("sha256", JSON.stringify(test));
 
 export async function runSuites(adapters, suites) {
   const results = {

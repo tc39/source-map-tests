@@ -65,16 +65,10 @@ jobs:
           path: base
           fetch-depth: 0
           persist-credentials: false
-      - name: Check whether the baseline has the matrix
-        id: has-base
-        if: steps.checkout-base.outcome == 'success'
-        run: |
-          if [ -f base/consumers/run.js ]; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          fi
+      # Skipped if the baseline predates the matrix.
       - name: Set up the baseline's Node version
         id: node-base
-        if: steps.has-base.outputs.found == 'true'
+        if: steps.checkout-base.outcome == 'success' && hashFiles('base/consumers/run.js') != ''
         continue-on-error: true
         uses: actions/setup-node@v6
         with:
@@ -102,9 +96,7 @@ jobs:
         run: |
           node consumers/render.js \
             --head "$RUNNER_TEMP/out/head.json" \
-            --base "$RUNNER_TEMP/out/base.json" \
-            --summary-out "$RUNNER_TEMP/summary.md"
-          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            --base "$RUNNER_TEMP/out/base.json" >> "$GITHUB_STEP_SUMMARY"
 
       # The raw results, for anyone who wants to look closer at a run.
       - name: Upload results

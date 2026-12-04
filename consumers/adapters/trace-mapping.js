@@ -1,14 +1,11 @@
 // Adapter for `@jridgewell/trace-mapping`.
 
-import { createRequire } from "node:module";
 import { AnyMap, decodedMappings, originalPositionFor } from "@jridgewell/trace-mapping";
-
-const require = createRequire(import.meta.url);
+import pkg from "@jridgewell/trace-mapping/package.json" with { type: "json" };
 
 export default {
   name: "trace-mapping",
-  version: require("@jridgewell/trace-mapping/package.json").version,
-  supports: { ignoreList: true },
+  version: pkg.version,
 
   load(mapText, mapUrl) {
     // AnyMap handles index maps as well as plain ones.
