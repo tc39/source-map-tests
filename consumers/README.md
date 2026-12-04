@@ -56,6 +56,14 @@ Versions are pinned exactly. Dependabot proposes updates to the npm packages,
 and each update's pull request shows which results the new version changes.
 The Node version in `.node-version` is updated by hand.
 
+There is no separate column for Babel, because Babel has no source map
+consumer of its own. As of Babel 8.1.5 (checked in December 2026),
+`@babel/generator` depends on `@jridgewell/trace-mapping@^0.3.31`, and no
+other source map consumer appears among the dependencies of `@babel/core` or
+`@babel/generator`. If a later Babel reads source maps some other way, the
+`trace-mapping` column no longer speaks for it. To check a given release, run
+`npm view @babel/generator@<version> dependencies`.
+
 Only the interpreting suites are run. The decoding suites are not covered yet.
 
 ## Running it locally
