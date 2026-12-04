@@ -33,7 +33,7 @@ Each test has one outcome per consumer:
 | | Outcome | Meaning |
 |---|---|---|
 | ✅ | `pass` | A valid map loaded and every action matched, or an invalid map was rejected |
-| ❌ | `fail` | A valid map was rejected, or an action gave the wrong answer |
+| ❌ | `fail` | A valid map was rejected, an action gave the wrong answer, or the consumer crashed or hung |
 | 🔵 | `lenient` | An invalid map was accepted |
 | ⬜ | `unsupported` | The adapter has no API for something the test needs |
 | 💥 | `error` | The adapter or the harness threw; the matrix itself may be broken |
@@ -43,6 +43,29 @@ optional: a consumer that accepts an invalid map is permissive, not wrong.
 
 `unsupported` is only for a missing API. A consumer that does not implement a
 feature, such as a proposal, simply shows `fail` on its tests.
+
+## How a test is run
+
+Each consumer runs in its own child process, which is sent the tests one at a
+time. For each test, the harness:
+
+1. Loads the test's map through the adapter. If the consumer rejects the map,
+   the test is a `pass` for an invalid map and a `fail` for a valid one. If
+   the consumer accepts an invalid map, the test is `lenient`.
+2. Performs the test's actions in order and compares each answer with the
+   expected one. The first mismatch makes the test a `fail`.
+
+An exception anywhere else, such as in a lookup or in the harness's own code,
+makes the test an `error`.
+
+If the child process exits, or spends more than 10 seconds on a test, that
+test is a `fail` for that consumer, with what happened as its detail. A new
+child process carries on from the next test, so the other results are not
+lost. A consumer that does this five times is not started again, and its
+remaining tests are `error`.
+
+`run.js` exits with a nonzero status only when it cannot produce the results
+at all. No outcome, `error` included, changes its exit status.
 
 ## Consumers
 

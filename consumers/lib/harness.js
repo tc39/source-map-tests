@@ -1,8 +1,13 @@
 // Runs interpreting tests through consumer adapters and decides the outcome of
 // each test. All test semantics live here; adapters only translate a
 // consumer's API (see ../README.md).
+//
+// Each consumer runs in a child process (./child.js), so that a consumer that
+// crashes or hangs on a test costs only that test's result.
 
+import { fork } from "node:child_process";
 import { hash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 // Every map is loaded as if it were served from this URL plus its file name.
 // Expected and actual sources are both resolved against the map's URL, so
@@ -11,6 +16,11 @@ import { hash } from "node:crypto";
 const MAP_BASE_URL = "https://test.invalid/dir/";
 
 const MAX_DETAIL_LENGTH = 300;
+
+const CHILD = fileURLToPath(new URL("./child.js", import.meta.url));
+const TEST_TIMEOUT_MS = 10_000;
+// A consumer that has cost this many children is not given another one.
+const MAX_CASUALTIES = 5;
 
 function mapUrlFor(testFile) {
   return MAP_BASE_URL + testFile.path.split("/").pop();
@@ -25,7 +35,7 @@ function resolveSource(ref, mapUrl) {
   }
 }
 
-const message = e => (e instanceof Error ? e.message : String(e));
+export const message = e => (e instanceof Error ? e.message : String(e));
 
 function normalizePosition(position, mapUrl) {
   return {
@@ -64,7 +74,9 @@ function describeMismatch(expected, actual) {
   return differences.length === 0 ? null : differences.join("; ");
 }
 
-async function runTest(adapter, test) {
+// Throws only for a problem that is not the consumer's doing; the caller
+// reports that as an "error" outcome.
+export async function runTest(adapter, test) {
   const actions = test.testActions ?? [];
   if (
     !adapter.ignoreList &&
@@ -74,17 +86,17 @@ async function runTest(adapter, test) {
   }
 
   const handles = [];
-  const load = async testFile => {
-    const mapUrl = mapUrlFor(testFile);
+  const load = async (testFile, mapUrl) => {
     const handle = await adapter.load(testFile.content, mapUrl);
     handles.push(handle);
     return { handle, mapUrl };
   };
 
   try {
+    const mainUrl = mapUrlFor(test.sourceMapFile);
     let main;
     try {
-      main = await load(test.sourceMapFile);
+      main = await load(test.sourceMapFile, mainUrl);
     } catch (e) {
       return test.sourceMapIsValid
         ? { outcome: "fail", detail: `rejected valid map: ${message(e)}` }
@@ -105,8 +117,6 @@ async function runTest(adapter, test) {
       }
     }
     return { outcome: "pass" };
-  } catch (e) {
-    return { outcome: "error", detail: message(e) };
   } finally {
     for (const handle of handles) adapter.dispose?.(handle);
   }
@@ -125,8 +135,9 @@ async function runAction(adapter, main, action, load) {
       );
       for (const intermediate of action.intermediateMaps ?? []) {
         if (position.source === null) break;
+        const intermediateUrl = mapUrlFor(intermediate);
         try {
-          ({ handle, mapUrl } = await load(intermediate));
+          ({ handle, mapUrl } = await load(intermediate, intermediateUrl));
         } catch (e) {
           return `rejected intermediate map: ${message(e)}`;
         }
@@ -155,6 +166,37 @@ async function runAction(adapter, main, action, load) {
 
 const hashOf = test => hash("sha256", JSON.stringify(test));
 
+const startChild = name =>
+  fork(CHILD, [name], { stdio: ["ignore", "ignore", "inherit", "ipc"] })
+    // A failed send is followed by the exit that explains it.
+    .on("error", () => {});
+
+// Has the child run one test. Resolves to the result and whether the child
+// survived; a child that dies or takes too long has failed the test.
+function runInChild(child, test) {
+  return new Promise(resolve => {
+    const finish = (result, alive) => {
+      clearTimeout(timer);
+      child.off("message", onMessage);
+      child.off("exit", onExit);
+      resolve({ result, alive });
+    };
+    const onMessage = result => finish(result, true);
+    const onExit = (code, signal) =>
+      finish({ outcome: "fail", detail: `crashed (${signal ?? `exit code ${code}`})` }, false);
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(
+        { outcome: "fail", detail: `timed out after ${TEST_TIMEOUT_MS / 1000} s` },
+        false
+      );
+    }, TEST_TIMEOUT_MS);
+    child.on("message", onMessage);
+    child.on("exit", onExit);
+    child.send(test);
+  });
+}
+
 export async function runSuites(adapters, suites) {
   const results = {
     schemaVersion: 1,
@@ -166,21 +208,33 @@ export async function runSuites(adapters, suites) {
     })),
   };
 
-  for (const adapter of adapters) {
+  for (const { name } of adapters) {
+    let child = null;
+    let casualties = 0;
     for (const [suiteIndex, suite] of suites.entries()) {
       for (const [testIndex, test] of suite.tests.entries()) {
         let result;
-        try {
-          result = await runTest(adapter, test);
-        } catch (e) {
-          result = { outcome: "error", detail: message(e) };
+        if (casualties === MAX_CASUALTIES) {
+          result = {
+            outcome: "error",
+            detail: `not run: the consumer crashed or timed out ${MAX_CASUALTIES} times`,
+          };
+        } else {
+          child ??= startChild(name);
+          let alive;
+          ({ result, alive } = await runInChild(child, test));
+          if (!alive) {
+            child = null;
+            casualties++;
+          }
         }
         if (result.detail !== undefined) {
           result.detail = result.detail.slice(0, MAX_DETAIL_LENGTH);
         }
-        results.suites[suiteIndex].tests[testIndex].results[adapter.name] = result;
+        results.suites[suiteIndex].tests[testIndex].results[name] = result;
       }
     }
+    child?.kill();
   }
   return results;
 }
