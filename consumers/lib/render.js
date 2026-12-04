@@ -249,16 +249,23 @@ function deltaBlocks(delta) {
 }
 
 export function renderSummary(head, base) {
-  const blocks = ["### Consumer matrix", "Informational only. This never blocks a merge."];
+  const count = head.suites.reduce((sum, suite) => sum + suite.tests.length, 0);
+  const blocks = [
+    "### Consumer matrix",
+    "Informational only. This never blocks a merge. " +
+      `Covers the ${count} interpreting tests; the decoding tests are not run.`,
+  ];
   const warning = errorWarning(head);
   if (warning) blocks.push(warning);
   const delta = diffResults(head, base);
   blocks.push(...deltaBlocks(delta));
   if (delta.hasBaseline) {
     const full = diffResults(head, null);
+    const details = detailList(full.rows, full.columns);
     blocks.push(
       `<details>\n<summary>Full matrix (${full.rows.length} tests)</summary>\n\n` +
         table(full.rows, full.columns, { withTags: false }) +
+        (details ? "\n\n" + details : "") +
         "\n\n</details>"
     );
   }

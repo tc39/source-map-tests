@@ -16,7 +16,8 @@ on every pull request. Its job summary shows:
 
 - the tests that the pull request added or modified, and any test whose result
   changed, with the result for each consumer;
-- the full test × consumer matrix, collapsed.
+- the full test × consumer matrix, collapsed, with the reason for each
+  failure.
 
 "Changed" is relative to a baseline: the same run on the commit the pull
 request is being merged into, using that commit's adapters and consumer
