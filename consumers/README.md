@@ -57,12 +57,20 @@ and each update's pull request shows which results the new version changes.
 The Node version in `.node-version` is updated by hand.
 
 There is no separate column for Babel, because Babel has no source map
-consumer of its own. As of Babel 8.1.5 (checked in December 2026),
-`@babel/generator` depends on `@jridgewell/trace-mapping@^0.3.31`, and no
-other source map consumer appears among the dependencies of `@babel/core` or
-`@babel/generator`. If a later Babel reads source maps some other way, the
-`trace-mapping` column no longer speaks for it. To check a given release, run
-`npm view @babel/generator@<version> dependencies`.
+consumer of its own: it reads source maps with `@jridgewell/trace-mapping`.
+This was checked in the published Babel 8.1.5 packages in December 2026:
+
+- `@babel/generator` loads the input source map with `new TraceMap(map)` and
+  looks positions up with `originalPositionFor`;
+- `@babel/cli` uses `AnyMap` when it combines the maps of several files;
+- `@babel/core` only extracts and parses the map (with `convert-source-map`)
+  and passes it to the generator.
+
+The `trace-mapping` column is therefore the closest thing to a Babel column,
+but it is not the same thing. The adapter loads maps with `AnyMap` and a map
+URL, where Babel's generator uses `TraceMap` without one, and Babel may
+depend on a different version than the one pinned here. If a later Babel
+reads source maps some other way, the column says nothing about it.
 
 Only the interpreting suites are run. The decoding suites are not covered yet.
 
