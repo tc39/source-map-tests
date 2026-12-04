@@ -1,22 +1,12 @@
 // Turns results JSON (see ../README.md) into markdown: what changed relative
 // to a baseline, and the full test × consumer matrix.
 //
-// This file must not import anything but Node builtins. The workflow that
-// posts the PR comment runs it from the default branch, without installing
-// dependencies, on results produced by a pull request. Those results are
-// untrusted: every string taken from them goes through `code()`.
-
-export const COMMENT_MARKER = "<!-- consumer-matrix -->";
+// Test names and failure details come from the pull request under review, so
+// every string taken from the results goes through `code()`.
 
 const SCHEMA_VERSION = 1;
-const MAX_COMMENT_LENGTH = 60000;
 const MAX_TEXT_LENGTH = 200;
 const MAX_REMOVED_LISTED = 50;
-const MAX_RUN_URL_LENGTH = 500;
-// Bounds on the input, so that a crafted results file cannot make rendering
-// expensive or push the fixed parts of a comment past its length limit.
-const MAX_CONSUMERS = 20;
-const MAX_TESTS = 20000;
 
 const SYMBOLS = {
   pass: "✅",
@@ -28,7 +18,6 @@ const SYMBOLS = {
 const ABSENT = "∅";
 const LEGEND =
   "✅ pass · ❌ fail · 🔵 lenient (accepted an invalid map; allowed by the spec) · ⬜ unsupported · 💥 error";
-const TRUNCATED = "Output truncated; see the full matrix in the job summary.";
 
 // Renders an untrusted string as an inert, single-line code span that cannot
 // break out of a table cell.
@@ -55,7 +44,6 @@ function validate(results) {
   if (!Array.isArray(results.consumers)) invalid("consumers is not an array");
   if (!Array.isArray(results.suites)) invalid("suites is not an array");
 
-  if (results.consumers.length > MAX_CONSUMERS) invalid(`more than ${MAX_CONSUMERS} consumers`);
   const consumers = results.consumers.map(consumer => {
     if (
       !isObject(consumer) ||
@@ -67,12 +55,9 @@ function validate(results) {
     return { name: consumer.name, version: consumer.version };
   });
   const declared = new Set(consumers.map(consumer => consumer.name));
-  let testCount = 0;
   const suites = results.suites.map(suite => {
     if (!isObject(suite) || typeof suite.name !== "string") invalid("bad suite entry");
     if (!Array.isArray(suite.tests)) invalid("suite tests is not an array");
-    testCount += suite.tests.length;
-    if (testCount > MAX_TESTS) invalid(`more than ${MAX_TESTS} tests`);
     const tests = suite.tests.map(test => {
       if (!isObject(test) || typeof test.name !== "string") invalid("bad test entry");
       if (!isObject(test.results)) invalid("test results is not an object");
@@ -248,12 +233,12 @@ function versionChanges(columns) {
 
 // The blocks that describe what changed, or the whole matrix if there is no
 // baseline to compare with.
-function deltaBlocks(delta, { includeDetails = true, maxRows = Infinity } = {}) {
+function deltaBlocks(delta) {
   const blocks = [];
-  const rows = delta.rows.slice(0, maxRows);
+  const { rows } = delta;
   if (!delta.hasBaseline) {
     blocks.push("No baseline available; showing the full matrix.");
-  } else if (delta.rows.length === 0) {
+  } else if (rows.length === 0) {
     if (delta.removed.length === 0) blocks.push("No test results changed.");
     // With no table there is no header to show a version change in.
     const versions = versionChanges(delta.columns);
@@ -261,7 +246,7 @@ function deltaBlocks(delta, { includeDetails = true, maxRows = Infinity } = {}) 
   }
   if (rows.length > 0) {
     blocks.push(table(rows, delta.columns, { withTags: delta.hasBaseline }));
-    const details = includeDetails ? detailList(rows, delta.columns) : "";
+    const details = detailList(rows, delta.columns);
     if (details) blocks.push(details);
   }
   if (delta.removed.length > 0) blocks.push(removedLine(delta.removed));
@@ -291,37 +276,4 @@ export function renderSummary(headInput, baseInput) {
     );
   }
   return join(blocks);
-}
-
-const isPlainHttpsUrl = url =>
-  typeof url === "string" &&
-  url.length <= MAX_RUN_URL_LENGTH &&
-  /^https:\/\/[A-Za-z0-9._~\/:?#=&%+-]+$/.test(url);
-
-export function renderComment(headInput, baseInput, { runUrl } = {}) {
-  const head = validate(headInput);
-  const base = baseInput ? validate(baseInput) : null;
-  const delta = diffValidated(head, base);
-  const footer = isPlainHttpsUrl(runUrl) ? [`[Full matrix and run details](${runUrl})`] : [];
-
-  const build = options =>
-    join([
-      COMMENT_MARKER,
-      ...headerBlocks(head),
-      ...deltaBlocks(delta, options),
-      ...footer,
-      ...(options.truncated ? [TRUNCATED] : []),
-    ]);
-
-  let text = build({});
-  if (text.length <= MAX_COMMENT_LENGTH) return text;
-
-  // Too long for a comment: drop the details, then as many rows as needed.
-  let maxRows = delta.rows.length;
-  text = build({ includeDetails: false, truncated: true });
-  while (text.length > MAX_COMMENT_LENGTH && maxRows > 0) {
-    maxRows = Math.floor(maxRows / 2);
-    text = build({ includeDetails: false, truncated: true, maxRows });
-  }
-  return text;
 }

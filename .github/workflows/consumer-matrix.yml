@@ -106,13 +106,7 @@ jobs:
             --summary-out "$RUNNER_TEMP/summary.md"
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
 
-      # The results are uploaded so that the pull request comment can be
-      # rendered from them by a separate workflow.
-      - name: Record the pull request number
-        if: github.event_name == 'pull_request'
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: echo "$PR_NUMBER" > "$RUNNER_TEMP/out/pr-number.txt"
+      # The raw results, for anyone who wants to look closer at a run.
       - name: Upload results
         uses: actions/upload-artifact@v7
         with:

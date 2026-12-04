@@ -1,5 +1,5 @@
-// Tests for the renderer. The results JSON it reads may come from a fork's
-// pull request, so several tests feed it hostile input.
+// Tests for the renderer. Test names and failure details come from the pull
+// request under review, so several tests feed it hostile input.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -8,13 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import {
-  COMMENT_MARKER,
-  diffResults,
-  parseResults,
-  renderComment,
-  renderSummary,
-} from "../lib/render.js";
+import { diffResults, parseResults, renderSummary } from "../lib/render.js";
 
 const consumersDir = path.resolve(import.meta.dirname, "..");
 
@@ -44,6 +38,8 @@ function results({ consumers = [["a", "1.0.0"], ["b", "2.0.0"]], tests = [] } = 
 const bothPass = name => ({ name, outcomes: { a: "pass", b: "pass" } });
 const lines = text => text.split("\n");
 const tableRows = text => lines(text).filter(line => line.startsWith("| `"));
+// The part of the summary that says what changed, without the full matrix.
+const renderDelta = (head, base) => renderSummary(head, base).split("<details>")[0];
 
 test("identical head and base produce no rows", () => {
   const head = results({ tests: [bothPass("one"), bothPass("two")] });
@@ -51,7 +47,7 @@ test("identical head and base produce no rows", () => {
   assert.equal(delta.hasBaseline, true);
   assert.deepEqual(delta.rows, []);
   assert.deepEqual(delta.removed, []);
-  assert.match(renderComment(head, structuredClone(head), {}), /^No test results changed\.$/m);
+  assert.match(renderDelta(head, structuredClone(head)), /^No test results changed\.$/m);
 });
 
 test("a test only in head is tagged new and shows plain outcomes", () => {
@@ -61,7 +57,7 @@ test("a test only in head is tagged new and shows plain outcomes", () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].name, "two");
   assert.deepEqual(rows[0].tags, ["new"]);
-  const [row] = tableRows(renderComment(head, base, {}));
+  const [row] = tableRows(renderDelta(head, base));
   assert.match(row, /`s \/ two`/);
   assert.match(row, /\| new \|/);
   assert.doesNotMatch(row, /→|∅/);
@@ -80,7 +76,7 @@ test("a changed outcome is tagged and rendered old → new", () => {
   assert.deepEqual(rows[0].tags, ["result changed"]);
   assert.equal(rows[0].cells.a.outcome, "fail");
   assert.equal(rows[0].cells.a.baseOutcome, "pass");
-  const [row] = tableRows(renderComment(head, base, {}));
+  const [row] = tableRows(renderDelta(head, base));
   assert.match(row, /✅ → ❌/);
   assert.equal(row.match(/→/g).length, 1);
 });
@@ -96,7 +92,7 @@ test("a test only in base is listed as removed", () => {
   const base = results({ tests: [bothPass("one"), bothPass("gone")] });
   const delta = diffResults(head, base);
   assert.deepEqual(delta.removed, [{ suite: "s", name: "gone" }]);
-  const text = renderComment(head, base, {});
+  const text = renderDelta(head, base);
   assert.match(text, /^Removed: `s \/ gone`$/m);
   assert.doesNotMatch(text, /No test results changed/);
 });
@@ -124,13 +120,13 @@ test("a consumer only in head shows ∅ → outcome on every row", () => {
   const base = results({ consumers: [["a", "1.0.0"]], tests: [{ name: "one", outcomes: { a: "pass" } }] });
   const { rows } = diffResults(head, base);
   assert.deepEqual(rows[0].tags, ["result changed"]);
-  assert.match(tableRows(renderComment(head, base, {}))[0], /∅ → ✅/);
+  assert.match(tableRows(renderDelta(head, base))[0], /∅ → ✅/);
 });
 
 test("a consumer only in base shows outcome → ∅", () => {
   const head = results({ consumers: [["a", "1.0.0"]], tests: [{ name: "one", outcomes: { a: "pass" } }] });
   const base = results({ tests: [bothPass("one")] });
-  const text = renderComment(head, base, {});
+  const text = renderDelta(head, base);
   assert.match(tableRows(text)[0], /✅ → ∅/);
   assert.match(text, /`b`/);
 });
@@ -141,7 +137,7 @@ test("a version change shows in the column header", () => {
     tests: [{ name: "one", outcomes: { a: "fail", b: "pass" } }],
   });
   const base = results({ tests: [bothPass("one")] });
-  const header = lines(renderComment(head, base, {})).find(line => line.startsWith("| Test"));
+  const header = lines(renderDelta(head, base)).find(line => line.startsWith("| Test"));
   assert.match(header, /`a` `1\.0\.0` → `1\.0\.1`/);
   assert.match(header, /`b` `2\.0\.0` \|/);
 });
@@ -149,14 +145,14 @@ test("a version change shows in the column header", () => {
 test("a version change with no result changes is still reported", () => {
   const head = results({ consumers: [["a", "1.0.1"], ["b", "2.0.0"]], tests: [bothPass("one")] });
   const base = results({ tests: [bothPass("one")] });
-  const text = renderComment(head, base, {});
+  const text = renderDelta(head, base);
   assert.match(text, /No test results changed\./);
   assert.match(text, /`a` `1\.0\.0` → `1\.0\.1`/);
 });
 
 test("without a baseline the full matrix is shown with a note", () => {
   const head = results({ tests: [bothPass("one"), bothPass("two"), bothPass("three")] });
-  for (const text of [renderComment(head, null, {}), renderSummary(head, null)]) {
+  for (const text of [renderDelta(head, null), renderSummary(head, null)]) {
     assert.match(text, /^No baseline available; showing the full matrix\.$/m);
     assert.equal(tableRows(text).length, 3);
     assert.doesNotMatch(text, /No test results changed/);
@@ -164,30 +160,10 @@ test("without a baseline the full matrix is shown with a note", () => {
   assert.equal(diffResults(head, null).hasBaseline, false);
 });
 
-test("the comment starts with the marker, links the run, and has no details block", () => {
-  const head = results({ tests: [bothPass("one")] });
-  const text = renderComment(head, structuredClone(head), {
-    runUrl: "https://github.com/tc39/source-map-tests/actions/runs/1",
-  });
-  assert.equal(COMMENT_MARKER, "<!-- consumer-matrix -->");
-  assert.ok(text.startsWith(COMMENT_MARKER + "\n"));
-  assert.match(text, /\(https:\/\/github\.com\/tc39\/source-map-tests\/actions\/runs\/1\)/);
-  assert.doesNotMatch(text, /<details>/);
-  assert.match(text, /^### Consumer matrix$/m);
-  assert.match(text, /^Informational only\. This never blocks a merge\.$/m);
-});
-
-test("a run URL that is not a plain https URL is left out", () => {
-  const head = results({ tests: [bothPass("one")] });
-  for (const runUrl of ["javascript:alert(1)", "https://x.invalid/a) [evil](https://e.invalid", "https://x.invalid/a b"]) {
-    assert.doesNotMatch(renderComment(head, null, { runUrl }), /\]\(/);
-  }
-});
-
 test("the summary has the full matrix in a details block", () => {
   const head = results({ tests: [bothPass("one"), bothPass("two")] });
   const text = renderSummary(head, structuredClone(head));
-  assert.ok(!text.startsWith(COMMENT_MARKER));
+  assert.match(text, /^### Consumer matrix\n\nInformational only\. This never blocks a merge\.$/m);
   assert.match(text, /No test results changed\./);
   assert.match(text, /<details>\n<summary>Full matrix \(2 tests\)<\/summary>/);
   assert.match(text, /<\/details>/);
@@ -196,11 +172,11 @@ test("the summary has the full matrix in a details block", () => {
 
 test("an error cell produces a warning at the top", () => {
   const head = results({ tests: [{ name: "one", outcomes: { a: ["error", "boom"], b: "pass" } }] });
-  const text = renderComment(head, structuredClone(head), {});
+  const text = renderDelta(head, structuredClone(head));
   assert.match(text, /^> \[!WARNING\]\n> 1 result is `error`/m);
   assert.ok(text.indexOf("[!WARNING]") < text.indexOf("No test results changed"));
   const clean = results({ tests: [bothPass("one")] });
-  assert.doesNotMatch(renderComment(clean, null, {}), /WARNING/);
+  assert.doesNotMatch(renderDelta(clean, null), /WARNING/);
 });
 
 test("a legend follows every table", () => {
@@ -216,7 +192,7 @@ test("details go in a list under the table, not in cells", () => {
     tests: [{ name: "one", outcomes: { a: ["fail", "expected X, got Y"], b: ["lenient", "accepted invalid map"] } }],
   });
   const base = results({ tests: [bothPass("one")] });
-  const text = renderComment(head, base, {});
+  const text = renderDelta(head, base);
   assert.doesNotMatch(tableRows(text)[0], /expected X/);
   assert.match(text, /^- `s \/ one` · `a`: `expected X, got Y`$/m);
   // "accepted invalid map" is the same for every lenient cell; it is not listed.
@@ -228,7 +204,7 @@ test("each outcome has its symbol", () => {
     consumers: [["a", "1"]],
     tests: ["pass", "fail", "lenient", "unsupported", "error"].map(o => ({ name: o, outcomes: { a: o } })),
   });
-  const rows = tableRows(renderComment(head, null, {}));
+  const rows = tableRows(renderDelta(head, null));
   assert.deepEqual(
     rows.map(row => row.split("|")[2].trim()),
     ["✅", "❌", "🔵", "⬜", "💥"]
@@ -254,7 +230,7 @@ test("hostile names, versions, and details render as inert code spans", () => {
     consumers: [[HOSTILE, "0"]],
     tests: [{ suite: HOSTILE, name: "other", outcomes: { [HOSTILE]: "pass" } }],
   });
-  for (const text of [renderComment(head, base, {}), renderSummary(head, base), renderComment(head, null, {})]) {
+  for (const text of [renderDelta(head, base), renderSummary(head, base), renderDelta(head, null)]) {
     assertInert(text);
     // A hostile pipe must not add a column: every row has as many cells as
     // the header of the table it belongs to.
@@ -273,7 +249,7 @@ test("a long multi-line detail is cut to 200 characters on one line", () => {
   const head = results({
     tests: [{ name: "one", outcomes: { a: ["fail", "x\ny ".repeat(2000)], b: "pass" } }],
   });
-  const text = renderComment(head, null, {});
+  const text = renderDelta(head, null);
   const item = lines(text).find(line => line.startsWith("- `s / one`"));
   const detail = item.slice(item.indexOf(": `") + 3, -1);
   assert.equal(detail.length, 200);
@@ -281,24 +257,10 @@ test("a long multi-line detail is cut to 200 characters on one line", () => {
 
 test("an unknown outcome renders as an error", () => {
   const head = results({ tests: [{ name: "one", outcomes: { a: "pwned", b: "pass" } }] });
-  const text = renderComment(head, null, {});
+  const text = renderDelta(head, null);
   assert.match(tableRows(text)[0], /💥/);
   assert.doesNotMatch(text, /pwned/);
   assert.match(text, /WARNING/);
-});
-
-test("a very large delta is truncated to fit a comment", () => {
-  const tests = Array.from({ length: 10000 }, (_, i) => ({
-    name: `test-number-${i}`,
-    outcomes: { a: ["fail", "some detail text"], b: "pass" },
-  }));
-  const text = renderComment(results({ tests }), results({ tests: [] }), {
-    runUrl: "https://github.com/tc39/source-map-tests/actions/runs/1",
-  });
-  assert.ok(text.length <= 60000, `length ${text.length}`);
-  assert.ok(text.endsWith("Output truncated; see the full matrix in the job summary.\n"));
-  assert.ok(text.startsWith(COMMENT_MARKER));
-  assert.ok(tableRows(text).length > 100);
 });
 
 test("parseResults rejects malformed input", () => {
@@ -317,7 +279,7 @@ test("parseResults tolerates odd but harmless shapes", () => {
       suites: [{ kind: "interpreting", name: "s", tests: [{ name: "__proto__", hash: "h", results: { a: { outcome: "pass", detail: 5 } } }] }],
     })
   );
-  const text = renderComment(parsed, null, {});
+  const text = renderDelta(parsed, null);
   assert.match(text, /`s \/ __proto__`/);
 });
 
@@ -331,16 +293,13 @@ function tmpFile(name, content) {
   return file;
 }
 
-test("CLI writes both outputs", () => {
+test("CLI writes the summary", () => {
   const head = tmpFile("head.json", JSON.stringify(results({ tests: [bothPass("one")] })));
-  const summary = tmpFile("summary.md");
-  const comment = tmpFile("comment.md");
-  const { status } = runCli(["--head", head, "--base", head, "--summary-out", summary, "--comment-out", comment, "--run-url", "https://github.com/o/r/actions/runs/1"]);
-  assert.equal(status, 0);
-  assert.match(fs.readFileSync(summary, "utf8"), /<details>/);
-  const commentText = fs.readFileSync(comment, "utf8");
-  assert.ok(commentText.startsWith(COMMENT_MARKER));
-  assert.match(commentText, /No test results changed\./);
+  const summary = tmpFile("out/summary.md");
+  assert.equal(runCli(["--head", head, "--base", head, "--summary-out", summary]).status, 0);
+  const text = fs.readFileSync(summary, "utf8");
+  assert.match(text, /No test results changed\./);
+  assert.match(text, /<details>/);
 });
 
 test("CLI treats a missing, malformed, or mismatched base as no baseline", () => {
@@ -366,21 +325,7 @@ test("CLI exits non-zero when head is malformed or missing", () => {
   assert.ok(!fs.existsSync(summary));
 });
 
-test("the renderer imports only Node builtins", () => {
-  for (const file of ["lib/render.js", "render.js"]) {
-    const source = fs.readFileSync(path.join(consumersDir, file), "utf8");
-    const specifiers = [...source.matchAll(/\bfrom\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']/g)].map(m => m[1] ?? m[2]);
-    assert.ok(specifiers.length > 0 || file === "lib/render.js");
-    for (const specifier of specifiers) {
-      assert.ok(
-        specifier.startsWith("node:") || (file === "render.js" && specifier === "./lib/render.js"),
-        `${file} imports ${specifier}`
-      );
-    }
-  }
-});
-
-// Findings from review: inputs a fork could craft.
+// Findings from review: malformed or hostile inputs.
 
 test("an outcome that is not a string is an error, with the warning", () => {
   const head = results({ tests: [{ name: "one", outcomes: { a: "pass", b: "pass" } }] });
@@ -389,52 +334,24 @@ test("an outcome that is not a string is an error, with the warning", () => {
   const base = results({ tests: [{ name: "one", outcomes: { a: "error", b: "error" } }] });
   const delta = diffResults(head, base);
   assert.deepEqual(delta.rows, []);
-  assert.match(renderComment(head, base, {}), /2 results are `error`/);
+  assert.match(renderDelta(head, base), /2 results are `error`/);
 });
 
 test("a result for a consumer that is not declared is ignored", () => {
   const head = results({ consumers: [["a", "1"]], tests: [{ name: "one", outcomes: { a: "pass", ghost: "bogus" } }] });
-  const text = renderComment(head, null, {});
+  const text = renderDelta(head, null);
   assert.doesNotMatch(text, /WARNING|ghost/);
 });
 
-test("parseResults rejects a non-string version and oversized inputs", () => {
-  const withConsumers = consumers => JSON.stringify({ schemaVersion: 1, consumers, suites: [] });
-  assert.throws(() => parseResults(withConsumers([{ name: "a", version: { toString: 1 } }])), /invalid results/);
-  const many = Array.from({ length: 21 }, (_, i) => ({ name: `c${i}`, version: "1" }));
-  assert.throws(() => parseResults(withConsumers(many)), /invalid results: more than 20 consumers/);
-  const tests = Array.from({ length: 20001 }, (_, i) => ({ name: `t${i}`, hash: "h", results: {} }));
-  assert.throws(
-    () => parseResults(JSON.stringify({ schemaVersion: 1, consumers: [], suites: [{ name: "s", tests }] })),
-    /invalid results: more than 20000 tests/
-  );
-});
-
-test("the comment stays within the limit with the most and longest consumers allowed", () => {
-  const long = prefix => prefix + "x".repeat(300);
-  const consumers = version => Array.from({ length: 20 }, (_, i) => [long(`c${i}-`), long(version)]);
-  const outcomes = Object.fromEntries(consumers("1").map(([name]) => [name, ["fail", long("d")]]));
-  const tests = Array.from({ length: 3000 }, (_, i) => ({ name: long(`t${i}-`), outcomes }));
-  const head = results({ consumers: consumers("2"), tests });
-  const noRows = renderComment(results({ consumers: consumers("2") }), results({ consumers: consumers("1") }), {});
-  assert.match(noRows, /^Consumer versions: /m);
-  assert.ok(noRows.length <= 60000, `length ${noRows.length}`);
-  for (const base of [null, results({ consumers: consumers("1"), tests: tests.slice(0, 1500).map(t => ({ ...t, name: "gone-" + t.name })) })]) {
-    const text = renderComment(head, base, { runUrl: "https://github.com/o/r/actions/runs/1" });
-    assert.ok(text.length <= 60000, `length ${text.length}`);
-  }
-});
-
-test("an overlong run URL is left out", () => {
-  const head = results({ tests: [bothPass("one")] });
-  const runUrl = "https://github.com/" + "a".repeat(600);
-  assert.doesNotMatch(renderComment(head, null, { runUrl }), /\]\(/);
+test("parseResults rejects a non-string version", () => {
+  const text = JSON.stringify({ schemaVersion: 1, consumers: [{ name: "a", version: { toString: 1 } }], suites: [] });
+  assert.throws(() => parseResults(text), /invalid results/);
 });
 
 test("a version change is reported even when the only other change is a removal", () => {
   const head = results({ consumers: [["a", "2"], ["b", "2.0.0"]], tests: [bothPass("one")] });
   const base = results({ consumers: [["a", "1"], ["b", "2.0.0"]], tests: [bothPass("one"), bothPass("gone")] });
-  const text = renderComment(head, base, {});
+  const text = renderDelta(head, base);
   assert.match(text, /^Consumer versions: `a` `1` → `2`$/m);
   assert.match(text, /^Removed: /m);
   assert.doesNotMatch(text, /No test results changed/);
@@ -445,7 +362,7 @@ test("control and formatting characters are replaced", () => {
   const odd = [0x202e, 0x200b, 0x0000, 0x2028, 0x0009].map(c => String.fromCodePoint(c));
   const name = `abc${odd[0]}def${odd[1]}${odd[2]}${odd[3]}ghi${odd[4]}jkl`;
   const head = results({ tests: [{ name, outcomes: { a: "pass", b: "pass" } }] });
-  const text = renderComment(head, null, {});
+  const text = renderDelta(head, null);
   assert.match(text, /`s \/ abc def   ghi jkl`/);
   for (const character of odd) assert.ok(!text.includes(character));
 });
