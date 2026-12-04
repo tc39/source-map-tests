@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@jridgewell/trace-mapping": "0.3.31",
+    "source-map": "0.8.0"
+  }
+}

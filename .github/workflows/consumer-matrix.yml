@@ -1,0 +1,93 @@
+name: Consumer matrix
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: consumer-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    name: Run tests against consumers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the change
+        uses: actions/checkout@v6
+        with:
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: head/consumers/.node-version
+      - name: Build npm package
+        working-directory: head
+        run: node scripts/build-npm-package.js
+      - name: Install consumers
+        working-directory: head/consumers
+        run: npm ci
+      - name: Run the matrix
+        working-directory: head
+        run: node consumers/run.js --package npm-package --out "$RUNNER_TEMP/out/head.json"
+
+      - name: Find the baseline commit
+        id: base
+        if: github.event_name == 'pull_request'
+        working-directory: head
+        run: echo "sha=$(git rev-parse --verify --quiet HEAD^1)" >> "$GITHUB_OUTPUT"
+      - name: Check out the baseline
+        id: checkout-base
+        if: steps.base.outputs.sha
+        continue-on-error: true
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: base
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up the baseline's Node version
+        id: node-base
+        if: steps.checkout-base.outcome == 'success' && hashFiles('base/consumers/run.js') != ''
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: base/consumers/.node-version
+      - name: Run the baseline matrix
+        id: run-base
+        if: steps.node-base.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 3
+        working-directory: base
+        run: |
+          node scripts/build-npm-package.js
+          npm ci --prefix consumers
+          node consumers/run.js --package npm-package --out "$RUNNER_TEMP/out/base.json"
+      - name: Discard an incomplete baseline
+        if: steps.run-base.outcome == 'failure'
+        run: rm -f "$RUNNER_TEMP/out/base.json"
+
+      - name: Return to the change's Node version
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: head/consumers/.node-version
+      - name: Write the job summary
+        working-directory: head
+        run: |
+          node consumers/render.js \
+            --head "$RUNNER_TEMP/out/head.json" \
+            --base "$RUNNER_TEMP/out/base.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        uses: actions/upload-artifact@v7
+        with:
+          name: consumer-matrix
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 7

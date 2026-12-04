@@ -1,0 +1,220 @@
+# Consumer matrix
+
+This directory runs the tests in this repository against a few real source map
+consumers and reports how each one responds. It exists to help review changes
+to the tests: when a pull request adds or changes a test, the reviewer can see
+whether real implementations agree with it.
+
+It is informational. A consumer failing a test never fails CI, and the
+workflow must not be made a required check. Nothing in this directory is part
+of the published `@tc39/source-map-tests` package.
+
+## What a reviewer sees
+
+The [Consumer matrix workflow](../.github/workflows/consumer-matrix.yml) runs
+on every pull request. Its job summary shows:
+
+- the tests that the pull request added or modified, and any test whose result
+  changed, with the result for each consumer;
+- the full test × consumer matrix, collapsed, with the reason for each
+  failure.
+
+"Changed" is relative to a baseline: the same run on the commit the pull
+request is being merged into, using that commit's adapters and consumer
+versions. If that commit has no matrix, or its run fails, the summary shows
+the full matrix and says that no baseline was available.
+
+A result counts as changed when its outcome changes. A test that fails before
+and after, but for a different reason, is not listed.
+
+## Outcomes
+
+Each test has one outcome per consumer:
+
+| | Outcome | Meaning |
+|---|---|---|
+| ✅ | `pass` | A valid map loaded and every action matched, or an invalid map was rejected |
+| ❌ | `fail` | A valid map was rejected, an action gave the wrong answer, or the consumer crashed or hung |
+| 🔵 | `lenient` | An invalid map was accepted |
+| ⬜ | `unsupported` | The adapter has no API for something the test needs |
+| 💥 | `error` | The adapter or the harness threw; the matrix itself may be broken |
+
+`lenient` is separate from `fail` because the specification makes most errors
+optional: a consumer that accepts an invalid map is permissive, not wrong.
+
+`unsupported` is only for a missing API. A consumer that does not implement a
+feature, such as a proposal, simply shows `fail` on its tests.
+
+## How a test is run
+
+Each consumer runs in its own child process, which is sent the tests one at a
+time. For each test, the harness:
+
+1. Loads the test's map through the adapter. If the consumer rejects the map,
+   the test is a `pass` for an invalid map and a `fail` for a valid one. If
+   the consumer accepts an invalid map, the test is `lenient`.
+2. Performs the test's actions in order and compares each answer with the
+   expected one. The first mismatch makes the test a `fail`.
+
+An exception anywhere else, such as in a lookup or in the harness's own code,
+makes the test an `error`.
+
+If the child process exits, or spends more than 10 seconds on a test, that
+test is a `fail` for that consumer, with what happened as its detail. A new
+child process carries on from the next test, so the other results are not
+lost. A consumer that does this five times is not started again, and its
+remaining tests are `error`.
+
+`run.js` exits with a nonzero status only when it cannot produce the results
+at all. No outcome, `error` included, changes its exit status.
+
+## Consumers
+
+| Column | Consumer | Version comes from |
+|---|---|---|
+| `source-map` | [Mozilla's `source-map`](https://github.com/mozilla/source-map) | `package.json` |
+| `trace-mapping` | [`@jridgewell/trace-mapping`](https://github.com/jridgewell/sourcemaps/tree/main/packages/trace-mapping) | `package.json` |
+| `node` | Node's built-in [`SourceMap`](https://nodejs.org/api/module.html#class-modulesourcemap) | `.node-version` |
+
+Versions are pinned exactly. Dependabot proposes updates to the npm packages,
+and each update's pull request shows which results the new version changes.
+The Node version in `.node-version` is updated by hand.
+
+There is no separate column for Babel, because Babel has no source map
+consumer of its own: it reads source maps with `@jridgewell/trace-mapping`.
+This was checked in the published Babel 8.1.5 packages in December 2026:
+
+- `@babel/generator` loads the input source map with `new TraceMap(map)` and
+  looks positions up with `originalPositionFor`;
+- `@babel/cli` uses `AnyMap` when it combines the maps of several files;
+- `@babel/core` only extracts and parses the map (with `convert-source-map`)
+  and passes it to the generator.
+
+The `trace-mapping` column is therefore the closest thing to a Babel column,
+but it is not the same thing. The adapter loads maps with `AnyMap` and a map
+URL, where Babel's generator uses `TraceMap` without one, and Babel may
+depend on a different version than the one pinned here. If a later Babel
+reads source maps some other way, the column says nothing about it.
+
+Only the interpreting suites are run. The decoding suites are not covered yet.
+
+## Running it locally
+
+From the repository root:
+
+```sh
+node scripts/build-npm-package.js
+cd consumers
+npm ci
+node run.js --package ../npm-package --out /tmp/head.json
+node render.js --head /tmp/head.json > /tmp/summary.md
+```
+
+`run.js` prints the outcome counts per consumer and writes the results as
+JSON. `render.js` turns results into markdown; give it `--base` with a second
+results file to see only what differs.
+
+## How sources are compared
+
+Tests name original sources as written in the map, for example
+`basic-mapping-original.js` or `theroot/basic-mapping-original.js`. Consumers
+differ in what they return: some resolve sources to absolute URLs, some return
+them as written.
+
+The harness loads every map as if it were served from
+`https://test.invalid/dir/<map file name>`, resolves both the expected source
+and the consumer's answer against that URL, and compares the results. A
+consumer is therefore not penalized for the form of its answer, but one that
+ignores `sourceRoot`, say, still fails.
+
+The test format does not say that expected sources are relative to the map's
+URL. That is this harness's reading of it.
+
+## Known results
+
+Some results are worth explaining, because they reflect how a consumer works
+and not a problem with a test:
+
+- **`node` fails `sourceRootResolution`.** The `SourceMap` class takes no map
+  URL and does not apply `sourceRoot`. Node's own runner for these tests skips
+  the test for that reason. Node does apply `sourceRoot` when it loads a map
+  for a module itself, but the adapter uses the public class directly.
+- **`node` is `unsupported` on `ignoreListValid1`.** `SourceMap` has no API for
+  the ignore list, and this is the one test that inspects it. The other
+  ignore-list tests are invalid maps, which only need to be loaded.
+- **`source-map` fails `ignoreListValid1`.** The library reads only the older
+  `x_google_ignoreList` field, not `ignoreList`.
+- **`source-map` and `trace-mapping` fail `sourcesNullSourcesContentNonNull`.**
+  For a `null` entry in `sources`, the test expects a lookup to report no
+  source. `source-map` reports a source named `null` and `trace-mapping`
+  reports an empty one, each resolved against the map's URL. The adapters pass
+  these through unchanged.
+- **Every consumer fails four of the `range-mappings` tests**
+  (`rangeMappingsVLQContinuationBit`, `rangeMappingsSimple`,
+  `rangeMappingsMultipleMappings`, `rangeMappingsNewline`). None of them
+  implements the proposal yet. The other valid tests in that suite pass because
+  their expectations happen to hold without range mappings.
+
+## Adding a consumer
+
+A JavaScript consumer needs an adapter in `adapters/`, exporting:
+
+```js
+export default {
+  name: "my-consumer", // the column name
+  version: "1.2.3",
+
+  // Throw (or reject) if the consumer rejects the map. Decode the mappings
+  // fully before returning, so that invalid mappings are reported here.
+  load(mapText, mapUrl) {},
+
+  // Lines and columns are 0-based, in and out. For an unmapped position,
+  // return null for all four fields.
+  originalPositionFor(handle, line, column) {
+    return { source, line, column, name };
+  },
+
+  // Optional: the sources in the ignore list. Leave it out if the consumer
+  // has no ignore-list API.
+  ignoreList(handle) {},
+
+  // Optional: release the handle.
+  dispose(handle) {},
+};
+```
+
+An adapter only translates the consumer's API. What a test means, and whether
+it passed, is decided in `lib/harness.js`, so that every consumer is judged
+the same way. Add the adapter to `adapters/index.js` and its package to
+`package.json` with an exact version.
+
+## Results format
+
+`run.js` writes one JSON file, and `lib/render.js` reads nothing else:
+
+```json
+{
+  "schemaVersion": 1,
+  "consumers": [{ "name": "source-map", "version": "0.8.0" }],
+  "suites": [
+    {
+      "kind": "interpreting",
+      "name": "source-map-spec",
+      "tests": [
+        {
+          "name": "basicMapping",
+          "hash": "<SHA-256 of the test's entry in the built package>",
+          "results": {
+            "source-map": { "outcome": "pass" },
+            "node": { "outcome": "fail", "detail": "<why>" }
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+The `hash` is how a modified test is detected. A consumer written in another
+language could take part by producing its column of this file, though nothing
+merges such a file in yet.
