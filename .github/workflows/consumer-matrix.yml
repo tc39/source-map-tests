@@ -1,10 +1,5 @@
 name: Consumer matrix
 
-# Runs the tests against a few real source map consumers and reports how each
-# one responds, so that reviewers can see the effect of a change to the tests.
-# It is informational: consumer results never fail this workflow, and it must
-# not be made a required check. See consumers/README.md.
-
 on:
   pull_request:
   workflow_dispatch:
@@ -22,13 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # The change under review. Any failure up to "Run the matrix" means the
-      # matrix itself is broken, and fails the job.
       - name: Check out the change
         uses: actions/checkout@v6
         with:
           path: head
-          # Fetch all to count number of commits and compute pkg version
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
@@ -44,9 +36,6 @@ jobs:
         working-directory: head
         run: node consumers/run.js --package npm-package --out "$RUNNER_TEMP/out/head.json"
 
-      # The baseline: the commit this pull request is being merged into, run
-      # with its own adapters and its own consumer versions. If it cannot be
-      # produced, the report says so and shows the full matrix instead.
       - name: Find the baseline commit
         id: base
         if: github.event_name == 'pull_request'
@@ -62,7 +51,6 @@ jobs:
           path: base
           fetch-depth: 0
           persist-credentials: false
-      # Skipped if the baseline predates the matrix.
       - name: Set up the baseline's Node version
         id: node-base
         if: steps.checkout-base.outcome == 'success' && hashFiles('base/consumers/run.js') != ''
@@ -83,7 +71,6 @@ jobs:
         if: steps.run-base.outcome == 'failure'
         run: rm -f "$RUNNER_TEMP/out/base.json"
 
-      # The baseline may have switched Node versions; the rest is the change's code.
       - name: Return to the change's Node version
         uses: actions/setup-node@v6
         with:
@@ -95,7 +82,6 @@ jobs:
             --head "$RUNNER_TEMP/out/head.json" \
             --base "$RUNNER_TEMP/out/base.json" >> "$GITHUB_STEP_SUMMARY"
 
-      # The raw results, for anyone who wants to look closer at a run.
       - name: Upload results
         uses: actions/upload-artifact@v7
         with:
