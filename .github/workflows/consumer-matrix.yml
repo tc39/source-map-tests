@@ -55,6 +55,7 @@ jobs:
         id: node-base
         if: steps.checkout-base.outcome == 'success' && hashFiles('base/consumers/run.js') != ''
         continue-on-error: true
+        timeout-minutes: 3
         uses: actions/setup-node@v6
         with:
           node-version-file: base/consumers/.node-version
@@ -62,6 +63,7 @@ jobs:
         id: run-base
         if: steps.node-base.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 3
         working-directory: base
         run: |
           node scripts/build-npm-package.js
