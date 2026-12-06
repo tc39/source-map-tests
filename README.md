@@ -59,6 +59,15 @@ More information about running Chrome Devtools without building Chromium can be 
 Follow the [running Node.js tests guide](https://github.com/nodejs/node/blob/main/BUILDING.md#running-tests) to build Node.js and run tests locally.
 Read more about running the source map tests at [here](https://github.com/nodejs/node/tree/main/test/test426).
 
+## Consumer matrix
+
+Every pull request runs the tests against a few source map consumers
+(Mozilla's `source-map`, `@jridgewell/trace-mapping`, and Node's built-in
+`SourceMap`) and reports, in the workflow's job summary, how each one responds
+to the tests that the pull request touches. This is a reviewing aid and never
+blocks a merge. See [`consumers/`](consumers/README.md) for details, including
+how to run it locally.
+
 ## npm package
 
 The test cases are published to npm as [`@tc39/source-map-tests`](https://www.npmjs.com/package/@tc39/source-map-tests), so that source map implementations can run them in their own test suites. A new version is published for every commit to `main`.
