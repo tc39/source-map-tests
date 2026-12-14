@@ -3,6 +3,7 @@
   "type": "module",
   "dependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
+    "rollup": "4.71.1",
     "source-map": "0.8.0"
   }
 }

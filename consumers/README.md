@@ -75,6 +75,7 @@ at all. No outcome, `error` included, changes its exit status.
 | `source-map` | [Mozilla's `source-map`](https://github.com/mozilla/source-map) | `package.json` |
 | `trace-mapping` | [`@jridgewell/trace-mapping`](https://github.com/jridgewell/sourcemaps/tree/main/packages/trace-mapping) | `package.json` |
 | `node` | Node's built-in [`SourceMap`](https://nodejs.org/api/module.html#class-modulesourcemap) | `.node-version` |
+| `rollup` | [Rollup](https://rollupjs.org/), as it combines the maps of a module | `package.json` |
 
 Versions are pinned exactly. Dependabot proposes updates to the npm packages,
 and each update's pull request shows which results the new version changes.
@@ -95,6 +96,25 @@ but it is not the same thing. The adapter loads maps with `AnyMap` and a map
 URL, where Babel's generator uses `TraceMap` without one, and Babel may
 depend on a different version than the one pinned here. If a later Babel
 reads source maps some other way, the column says nothing about it.
+
+Rollup is a bundler, not a library for reading source maps, and it has no
+API for looking a position up. What it does have is its own code for tracing a
+position through the map that a plugin attaches to a module, which it uses to
+combine that map with the maps of later transforms. The `rollup` column tests
+that code. For each lookup, the adapter runs a build of one placeholder module
+in which:
+
+1. a `load` hook attaches the test's map to the module;
+2. a `transform` hook adds a map with a single mapping, from the start of the
+   module to the position being looked up;
+3. a later `transform` hook calls `this.getCombinedSourcemap()`, in which the
+   start of the module now maps to wherever Rollup traced that position.
+
+The column therefore says how Rollup reads a map it is given. It says nothing
+about the maps Rollup writes for a bundle, where only some positions of each
+module are traced. Rollup decodes mappings with a bundled copy of
+`@jridgewell/sourcemap-codec`; tracing, index maps, and the resolution of
+sources are its own.
 
 Only the interpreting suites are run. The decoding suites are not covered yet.
 
@@ -149,6 +169,15 @@ and not a problem with a test:
   source. `source-map` reports a source named `null` and `trace-mapping`
   reports an empty one, each resolved against the map's URL. The adapters pass
   these through unchanged.
+- **`rollup` is `unsupported` on `ignoreListValid1`.** Rollup does not read
+  the ignore list of a map it is given. It only writes one, from its
+  `sourcemapIgnoreList` option.
+- **`rollup` fails `sourcesNullSourcesContentNonNull`.** Rollup treats a
+  mapping to a `null` entry in `sources` as unmapped, so it reports no line or
+  column either, where the test expects them.
+- **`rollup` accepts most invalid maps.** It does not validate the maps it is
+  given. Where it does reject one, that is usually a `TypeError` from using a
+  field of the wrong type, not a deliberate check.
 - **Every consumer fails four of the `range-mappings` tests**
   (`rangeMappingsVLQContinuationBit`, `rangeMappingsSimple`,
   `rangeMappingsMultipleMappings`, `rangeMappingsNewline`). None of them
@@ -169,7 +198,7 @@ export default {
   load(mapText, mapUrl) {},
 
   // Lines and columns are 0-based, in and out. For an unmapped position,
-  // return null for all four fields.
+  // return null for all four fields. May return a promise.
   originalPositionFor(handle, line, column) {
     return { source, line, column, name };
   },

@@ -130,7 +130,7 @@ async function runAction(adapter, main, action, load) {
     case "checkMappingTransitive": {
       let { handle, mapUrl } = main;
       let position = normalizePosition(
-        adapter.originalPositionFor(handle, action.generatedLine, action.generatedColumn),
+        await adapter.originalPositionFor(handle, action.generatedLine, action.generatedColumn),
         mapUrl
       );
       for (const intermediate of action.intermediateMaps ?? []) {
@@ -142,7 +142,7 @@ async function runAction(adapter, main, action, load) {
           return `rejected intermediate map: ${message(e)}`;
         }
         position = normalizePosition(
-          adapter.originalPositionFor(handle, position.line, position.column),
+          await adapter.originalPositionFor(handle, position.line, position.column),
           mapUrl
         );
       }
