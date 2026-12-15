@@ -77,8 +77,9 @@ export default {
 
   async load(mapText, mapUrl) {
     // Rollup resolves sources as paths against the module's directory, so the
-    // module is given the path of the map's URL.
-    const handle = { id: new URL(mapUrl).pathname, mapText, mapUrl };
+    // module is given the path of the map's URL. The harness resolves those
+    // paths against the map's URL again.
+    const handle = { id: new URL(mapUrl).pathname, mapText };
     // Rollup reads the map when it combines it; do that once, so that a map it
     // cannot read is reported here.
     await probe(handle, 0, 0);
@@ -88,13 +89,9 @@ export default {
   async originalPositionFor(handle, line, column) {
     const map = await probe(handle, line, column);
     const segment = decodeSegment(map.mappings.split(/[;,]/)[0]);
-    if (segment.length < 4) {
-      return { source: null, line: null, column: null, name: null };
-    }
+    if (segment.length < 4) return null;
     return {
-      // A path in the module's directory goes back into the map URL's space;
-      // a source that is a URL is left as it is.
-      source: new URL(map.sources[segment[1]], handle.mapUrl).href,
+      source: map.sources[segment[1]],
       line: segment[2],
       column: segment[3],
       name: segment.length === 5 ? map.names[segment[4]] : null,

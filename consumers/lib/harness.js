@@ -9,12 +9,15 @@ import { fork } from "node:child_process";
 import { hash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
+import { SCHEMA_VERSION } from "./results.js";
+
 // Every map is loaded as if it were served from this URL plus its file name.
 // Expected and actual sources are both resolved against the map's URL, so
 // consumers that return absolute URLs and consumers that return sources as
 // written are compared on equal terms.
 const MAP_BASE_URL = "https://test.invalid/dir/";
 
+// Bounds the size of the results file.
 const MAX_DETAIL_LENGTH = 300;
 
 const CHILD = fileURLToPath(new URL("./child.js", import.meta.url));
@@ -86,17 +89,17 @@ export async function runTest(adapter, test) {
   }
 
   const handles = [];
-  const load = async (testFile, mapUrl) => {
+  const load = async testFile => {
+    const mapUrl = mapUrlFor(testFile);
     const handle = await adapter.load(testFile.content, mapUrl);
     handles.push(handle);
     return { handle, mapUrl };
   };
 
   try {
-    const mainUrl = mapUrlFor(test.sourceMapFile);
     let main;
     try {
-      main = await load(test.sourceMapFile, mainUrl);
+      main = await load(test.sourceMapFile);
     } catch (e) {
       return test.sourceMapIsValid
         ? { outcome: "fail", detail: `rejected valid map: ${message(e)}` }
@@ -135,9 +138,8 @@ async function runAction(adapter, main, action, load) {
       );
       for (const intermediate of action.intermediateMaps ?? []) {
         if (position.source === null) break;
-        const intermediateUrl = mapUrlFor(intermediate);
         try {
-          ({ handle, mapUrl } = await load(intermediate, intermediateUrl));
+          ({ handle, mapUrl } = await load(intermediate));
         } catch (e) {
           return `rejected intermediate map: ${message(e)}`;
         }
@@ -199,7 +201,7 @@ function runInChild(child, test) {
 
 export async function runSuites(adapters, suites) {
   const results = {
-    schemaVersion: 1,
+    schemaVersion: SCHEMA_VERSION,
     consumers: adapters.map(({ name, version }) => ({ name, version })),
     suites: suites.map(suite => ({
       kind: suite.kind,
@@ -207,32 +209,37 @@ export async function runSuites(adapters, suites) {
       tests: suite.tests.map(test => ({ name: test.name, hash: hashOf(test), results: {} })),
     })),
   };
+  // Each test, with the place its results go.
+  const slots = suites.flatMap((suite, suiteIndex) =>
+    suite.tests.map((test, testIndex) => ({
+      test,
+      cells: results.suites[suiteIndex].tests[testIndex].results,
+    }))
+  );
 
   for (const { name } of adapters) {
     let child = null;
     let casualties = 0;
-    for (const [suiteIndex, suite] of suites.entries()) {
-      for (const [testIndex, test] of suite.tests.entries()) {
-        let result;
-        if (casualties === MAX_CASUALTIES) {
-          result = {
-            outcome: "error",
-            detail: `not run: the consumer crashed or timed out ${MAX_CASUALTIES} times`,
-          };
-        } else {
-          child ??= startChild(name);
-          let alive;
-          ({ result, alive } = await runInChild(child, test));
-          if (!alive) {
-            child = null;
-            casualties++;
-          }
+    for (const { test, cells } of slots) {
+      let result;
+      if (casualties === MAX_CASUALTIES) {
+        result = {
+          outcome: "error",
+          detail: `not run: the consumer crashed or timed out ${MAX_CASUALTIES} times`,
+        };
+      } else {
+        child ??= startChild(name);
+        let alive;
+        ({ result, alive } = await runInChild(child, test));
+        if (!alive) {
+          child = null;
+          casualties++;
         }
-        if (result.detail !== undefined) {
-          result.detail = result.detail.slice(0, MAX_DETAIL_LENGTH);
-        }
-        results.suites[suiteIndex].tests[testIndex].results[name] = result;
       }
+      if (result.detail !== undefined) {
+        result.detail = result.detail.slice(0, MAX_DETAIL_LENGTH);
+      }
+      cells[name] = result;
     }
     child?.kill();
   }

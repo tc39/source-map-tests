@@ -12,13 +12,14 @@ export default {
   },
 
   originalPositionFor(sourceMap, line, column) {
-    // An unmapped position comes back as an empty object.
+    // An unmapped position comes back as an empty object, which leaves every
+    // field unset.
     const entry = sourceMap.findEntry(line, column);
     return {
-      source: entry.originalSource ?? null,
-      line: entry.originalLine ?? null,
-      column: entry.originalColumn ?? null,
-      name: entry.name ?? null,
+      source: entry.originalSource,
+      line: entry.originalLine,
+      column: entry.originalColumn,
+      name: entry.name,
     };
   },
 

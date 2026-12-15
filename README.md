@@ -61,12 +61,11 @@ Read more about running the source map tests at [here](https://github.com/nodejs
 
 ## Consumer matrix
 
-Every pull request runs the tests against a few source map consumers
-(Mozilla's `source-map`, `@jridgewell/trace-mapping`, and Node's built-in
-`SourceMap`) and reports, in the workflow's job summary, how each one responds
-to the tests that the pull request touches. This is a reviewing aid and never
-blocks a merge. See [`consumers/`](consumers/README.md) for details, including
-how to run it locally.
+Every pull request runs the tests against a few source map consumers and
+reports, in the workflow's job summary, how each one responds to the tests that
+the pull request touches. This is a reviewing aid and never blocks a merge. See
+[`consumers/`](consumers/README.md) for the consumers and for how to run it
+locally.
 
 ## npm package
 

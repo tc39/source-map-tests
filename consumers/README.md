@@ -3,7 +3,8 @@
 This directory runs the tests in this repository against a few real source map
 consumers and reports how each one responds. It exists to help review changes
 to the tests: when a pull request adds or changes a test, the reviewer can see
-whether real implementations agree with it.
+whether real implementations agree with it. Only the interpreting suites are
+run; the decoding suites are not covered yet.
 
 It is informational. A consumer failing a test never fails CI, and the
 workflow must not be made a required check. Nothing in this directory is part
@@ -101,22 +102,15 @@ Rollup is a bundler, not a library for reading source maps, and it has no
 API for looking a position up. What it does have is its own code for tracing a
 position through the map that a plugin attaches to a module, which it uses to
 combine that map with the maps of later transforms. The `rollup` column tests
-that code. For each lookup, the adapter runs a build of one placeholder module
-in which:
-
-1. a `load` hook attaches the test's map to the module;
-2. a `transform` hook adds a map with a single mapping, from the start of the
-   module to the position being looked up;
-3. a later `transform` hook calls `this.getCombinedSourcemap()`, in which the
-   start of the module now maps to wherever Rollup traced that position.
+that code. For each lookup, the adapter runs a build of one placeholder
+module and reads the answer from `this.getCombinedSourcemap()`;
+[`adapters/rollup.js`](adapters/rollup.js) describes how.
 
 The column therefore says how Rollup reads a map it is given. It says nothing
 about the maps Rollup writes for a bundle, where only some positions of each
 module are traced. Rollup decodes mappings with a bundled copy of
 `@jridgewell/sourcemap-codec`; tracing, index maps, and the resolution of
 sources are its own.
-
-Only the interpreting suites are run. The decoding suites are not covered yet.
 
 ## Running it locally
 
@@ -198,7 +192,8 @@ export default {
   load(mapText, mapUrl) {},
 
   // Lines and columns are 0-based, in and out. For an unmapped position,
-  // return null for all four fields. May return a promise.
+  // return null, or leave the fields null or unset. Return sources as the
+  // consumer gives them; the harness resolves them. May return a promise.
   originalPositionFor(handle, line, column) {
     return { source, line, column, name };
   },

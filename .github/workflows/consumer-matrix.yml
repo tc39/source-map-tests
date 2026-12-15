@@ -23,18 +23,6 @@ jobs:
           path: head
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: head/consumers/.node-version
-      - name: Build npm package
-        working-directory: head
-        run: node scripts/build-npm-package.js
-      - name: Install consumers
-        working-directory: head/consumers
-        run: npm ci
-      - name: Run the matrix
-        working-directory: head
-        run: node consumers/run.js --package npm-package --out "$RUNNER_TEMP/out/head.json"
 
       - name: Find the baseline commit
         id: base
@@ -60,7 +48,6 @@ jobs:
         with:
           node-version-file: base/consumers/.node-version
       - name: Run the baseline matrix
-        id: run-base
         if: steps.node-base.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 3
@@ -69,14 +56,22 @@ jobs:
           node scripts/build-npm-package.js
           npm ci --prefix consumers
           node consumers/run.js --package npm-package --out "$RUNNER_TEMP/out/base.json"
-      - name: Discard an incomplete baseline
-        if: steps.run-base.outcome == 'failure'
-        run: rm -f "$RUNNER_TEMP/out/base.json"
 
-      - name: Return to the change's Node version
+      - name: Set up the change's Node version
         uses: actions/setup-node@v6
         with:
           node-version-file: head/consumers/.node-version
+          cache: npm
+          cache-dependency-path: head/consumers/package-lock.json
+      - name: Build npm package
+        working-directory: head
+        run: node scripts/build-npm-package.js
+      - name: Install consumers
+        working-directory: head/consumers
+        run: npm ci
+      - name: Run the matrix
+        working-directory: head
+        run: node consumers/run.js --package npm-package --out "$RUNNER_TEMP/out/head.json"
       - name: Write the job summary
         working-directory: head
         run: |

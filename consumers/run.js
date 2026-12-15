@@ -12,9 +12,8 @@ import { parseArgs } from "node:util";
 
 import adapters from "./adapters/index.js";
 import { runSuites } from "./lib/harness.js";
+import { OUTCOMES } from "./lib/results.js";
 import { loadInterpretingSuites } from "./lib/suites.js";
-
-const OUTCOMES = ["pass", "fail", "lenient", "unsupported", "error"];
 
 const { values } = parseArgs({
   options: { package: { type: "string" }, out: { type: "string" } },
@@ -27,17 +26,7 @@ if (!values.package || !values.out) {
 const suites = loadInterpretingSuites(values.package);
 const results = await runSuites(adapters, suites);
 
-for (const suite of results.suites) {
-  for (const test of suite.tests) {
-    for (const { name } of results.consumers) {
-      if (!test.results[name]) {
-        throw new Error(`no result for ${name} on ${suite.name} / ${test.name}`);
-      }
-    }
-  }
-}
-
-fs.mkdirSync(path.dirname(path.resolve(values.out)), { recursive: true });
+fs.mkdirSync(path.dirname(values.out), { recursive: true });
 fs.writeFileSync(values.out, JSON.stringify(results, null, 2) + "\n");
 
 for (const { name, version } of results.consumers) {

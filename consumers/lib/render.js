@@ -4,7 +4,8 @@
 // Test names and failure details come from the pull request under review, so
 // every string taken from the results goes through `code()`.
 
-const SCHEMA_VERSION = 1;
+import { OUTCOMES, SCHEMA_VERSION } from "./results.js";
+
 const MAX_TEXT_LENGTH = 200;
 const MAX_REMOVED_LISTED = 50;
 
@@ -67,8 +68,7 @@ function validate(results) {
         // Results for consumers that are not declared have no column.
         if (!declared.has(consumer)) continue;
         if (!isObject(result)) invalid("bad result entry");
-        const known = typeof result.outcome === "string" && Object.hasOwn(SYMBOLS, result.outcome);
-        const outcome = known ? result.outcome : "error";
+        const outcome = OUTCOMES.includes(result.outcome) ? result.outcome : "error";
         cells[consumer] =
           typeof result.detail === "string" ? { outcome, detail: result.detail } : { outcome };
       }
@@ -149,7 +149,7 @@ function diffResults(head, base) {
       }
     }
   }
-  return { rows, removed, hasBaseline: base !== null, columns };
+  return { rows, removed, columns };
 }
 
 const symbol = outcome => (outcome === null ? ABSENT : SYMBOLS[outcome]);
@@ -228,23 +228,22 @@ function versionChanges(columns) {
 
 // The blocks that describe what changed, or the whole matrix if there is no
 // baseline to compare with.
-function deltaBlocks(delta) {
+function deltaBlocks({ rows, removed, columns }, hasBaseline) {
   const blocks = [];
-  const { rows } = delta;
-  if (!delta.hasBaseline) {
+  if (!hasBaseline) {
     blocks.push("No baseline available; showing the full matrix.");
   } else if (rows.length === 0) {
-    if (delta.removed.length === 0) blocks.push("No test results changed.");
+    if (removed.length === 0) blocks.push("No test results changed.");
     // With no table there is no header to show a version change in.
-    const versions = versionChanges(delta.columns);
+    const versions = versionChanges(columns);
     if (versions) blocks.push(versions);
   }
   if (rows.length > 0) {
-    blocks.push(table(rows, delta.columns, { withTags: delta.hasBaseline }));
-    const details = detailList(rows, delta.columns);
+    blocks.push(table(rows, columns, { withTags: hasBaseline }));
+    const details = detailList(rows, columns);
     if (details) blocks.push(details);
   }
-  if (delta.removed.length > 0) blocks.push(removedLine(delta.removed));
+  if (removed.length > 0) blocks.push(removedLine(removed));
   return blocks;
 }
 
@@ -257,9 +256,8 @@ export function renderSummary(head, base) {
   ];
   const warning = errorWarning(head);
   if (warning) blocks.push(warning);
-  const delta = diffResults(head, base);
-  blocks.push(...deltaBlocks(delta));
-  if (delta.hasBaseline) {
+  blocks.push(...deltaBlocks(diffResults(head, base), base !== null));
+  if (base !== null) {
     const full = diffResults(head, null);
     const details = detailList(full.rows, full.columns);
     blocks.push(
