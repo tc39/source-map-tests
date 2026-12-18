@@ -48,11 +48,8 @@ feature, such as a proposal, simply shows `fail` on its tests.
 
 ## Running it locally
 
-Use the Node version in [`.node-version`](.node-version). The `node` column
-tests the Node that runs the matrix, so another version can give other results
-than CI does.
-
-From the repository root:
+From the repository root, with Node at the version specified
+in [`.node-version`](.node-version):
 
 ```sh
 node scripts/build-npm-package.js
