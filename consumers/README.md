@@ -46,6 +46,110 @@ optional: a consumer that accepts an invalid map is permissive, not wrong.
 `unsupported` is only for a missing API. A consumer that does not implement a
 feature, such as a proposal, simply shows `fail` on its tests.
 
+## Running it locally
+
+Use the Node version in [`.node-version`](.node-version). The `node` column
+tests the Node that runs the matrix, so another version can give other results
+than CI does.
+
+From the repository root:
+
+```sh
+node scripts/build-npm-package.js
+npm ci --prefix consumers
+node consumers/run.js --package npm-package --out /tmp/head.json
+node consumers/render.js --head /tmp/head.json > /tmp/summary.md
+```
+
+`run.js` prints the outcome counts per consumer and writes the results as
+JSON. `render.js` turns results into markdown. Without `--base` it has nothing
+to compare with, so the summary shows the full matrix.
+
+### Comparing with a baseline
+
+To see what a reviewer will see, run the matrix on the commit that the change
+will be merged into as well, and give both results to `render.js`. A second
+working tree keeps the two apart, since each run uses its own adapters and
+consumer versions:
+
+```sh
+git worktree add /tmp/base origin/main
+cd /tmp/base
+node scripts/build-npm-package.js
+npm ci --prefix consumers
+node consumers/run.js --package npm-package --out /tmp/base.json
+cd -
+node consumers/render.js --head /tmp/head.json --base /tmp/base.json > /tmp/summary.md
+git worktree remove --force /tmp/base
+```
+
+If the baseline's `.node-version` differs, switch to that version for its run,
+as CI does.
+
+### Using the results from CI
+
+Each run of the workflow uploads its `head.json`, and its `base.json` when
+there was a baseline, as an artifact named `consumer-matrix`, kept for seven
+days. To render them again without running anything:
+
+```sh
+gh run download <run id> --name consumer-matrix --dir /tmp/ci
+node consumers/render.js --head /tmp/ci/head.json --base /tmp/ci/base.json
+```
+
+## Adding a consumer
+
+A JavaScript consumer needs an adapter in `adapters/`. The steps are:
+
+1. Add the consumer's package to `package.json` with an exact version, and
+   run `npm install` so that `package-lock.json` is updated. Dependabot
+   already watches this directory, so it needs no configuration.
+2. Write the adapter, `adapters/<name>.js`, as described below.
+3. Add the adapter to the list in `adapters/index.js`. The order of that list
+   is the order of the columns.
+4. [Run the matrix locally](#running-it-locally) and read the new column.
+   Look into every `error`, which means the adapter or the harness threw, and
+   every `fail` on a test that the other consumers pass: either may be a
+   mistake in the adapter and not the consumer's behavior.
+5. Add a row to the table under [Consumers](#consumers), and explain under
+   [Known results](#known-results) any result that reflects how the consumer
+   works.
+
+The adapter exports:
+
+```js
+export default {
+  name: "my-consumer", // the column name
+  version: "1.2.3",
+
+  // Throw (or reject) if the consumer rejects the map. Decode the mappings
+  // fully before returning, so that invalid mappings are reported here.
+  load(mapText, mapUrl) {},
+
+  // Lines and columns are 0-based, in and out. For an unmapped position,
+  // return null, or leave the fields null or unset. Return sources as the
+  // consumer gives them; the harness resolves them. May return a promise.
+  originalPositionFor(handle, line, column) {
+    return { source, line, column, name };
+  },
+
+  // Optional: the sources in the ignore list. Leave it out if the consumer
+  // has no ignore-list API.
+  ignoreList(handle) {},
+
+  // Optional: release the handle.
+  dispose(handle) {},
+};
+```
+
+An adapter only translates the consumer's API. What a test means, and whether
+it passed, is decided in `lib/harness.js`, so that every consumer is judged
+the same way.
+
+A consumer with no API for looking a position up can still have a column, if
+some other way can be found to ask it the same question.
+[`adapters/rollup.js`](adapters/rollup.js) is an example.
+
 ## How a test is run
 
 Each consumer runs in its own child process, which is sent the tests one at a
@@ -112,22 +216,6 @@ module are traced. Rollup decodes mappings with a bundled copy of
 `@jridgewell/sourcemap-codec`; tracing, index maps, and the resolution of
 sources are its own.
 
-## Running it locally
-
-From the repository root:
-
-```sh
-node scripts/build-npm-package.js
-cd consumers
-npm ci
-node run.js --package ../npm-package --out /tmp/head.json
-node render.js --head /tmp/head.json > /tmp/summary.md
-```
-
-`run.js` prints the outcome counts per consumer and writes the results as
-JSON. `render.js` turns results into markdown; give it `--base` with a second
-results file to see only what differs.
-
 ## How sources are compared
 
 Tests name original sources as written in the map, for example
@@ -177,40 +265,6 @@ and not a problem with a test:
   `rangeMappingsMultipleMappings`, `rangeMappingsNewline`). None of them
   implements the proposal yet. The other valid tests in that suite pass because
   their expectations happen to hold without range mappings.
-
-## Adding a consumer
-
-A JavaScript consumer needs an adapter in `adapters/`, exporting:
-
-```js
-export default {
-  name: "my-consumer", // the column name
-  version: "1.2.3",
-
-  // Throw (or reject) if the consumer rejects the map. Decode the mappings
-  // fully before returning, so that invalid mappings are reported here.
-  load(mapText, mapUrl) {},
-
-  // Lines and columns are 0-based, in and out. For an unmapped position,
-  // return null, or leave the fields null or unset. Return sources as the
-  // consumer gives them; the harness resolves them. May return a promise.
-  originalPositionFor(handle, line, column) {
-    return { source, line, column, name };
-  },
-
-  // Optional: the sources in the ignore list. Leave it out if the consumer
-  // has no ignore-list API.
-  ignoreList(handle) {},
-
-  // Optional: release the handle.
-  dispose(handle) {},
-};
-```
-
-An adapter only translates the consumer's API. What a test means, and whether
-it passed, is decided in `lib/harness.js`, so that every consumer is judged
-the same way. Add the adapter to `adapters/index.js` and its package to
-`package.json` with an exact version.
 
 ## Results format
 
