@@ -3,6 +3,8 @@
   "type": "module",
   "dependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
+    "chrome-devtools-frontend": "1.0.1772400",
+    "esbuild": "0.28.2",
     "rollup": "4.71.1",
     "source-map": "0.8.0"
   }
