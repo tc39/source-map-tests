@@ -180,6 +180,7 @@ at all. No outcome, `error` included, changes its exit status.
 | `source-map` | [Mozilla's `source-map`](https://github.com/mozilla/source-map) | `package.json` |
 | `trace-mapping` | [`@jridgewell/trace-mapping`](https://github.com/jridgewell/sourcemaps/tree/main/packages/trace-mapping) | `package.json` |
 | `node` | Node's built-in [`SourceMap`](https://nodejs.org/api/module.html#class-modulesourcemap) | `.node-version` |
+| `chrome-devtools` | The [`SourceMap`](https://github.com/ChromeDevTools/devtools-frontend/blob/main/front_end/core/sdk/SourceMap.ts) class of Chrome DevTools | `package.json` |
 | `rollup` | [Rollup](https://rollupjs.org/), as it combines the maps of a module | `package.json` |
 
 Versions are pinned exactly. Dependabot proposes updates to the npm packages,
@@ -201,6 +202,20 @@ but it is not the same thing. The adapter loads maps with `AnyMap` and a map
 URL, where Babel's generator uses `TraceMap` without one, and Babel may
 depend on a different version than the one pinned here. If a later Babel
 reads source maps some other way, the column says nothing about it.
+
+The `chrome-devtools` column tests the class that DevTools reads source maps
+with, taken from the
+[`chrome-devtools-frontend`](https://www.npmjs.com/package/chrome-devtools-frontend)
+package. The last component of that package's version is the Chromium commit
+position of its sources. It does not test a browser: how DevTools finds and
+fetches a map is not covered.
+
+The package holds the TypeScript sources of DevTools, which Node cannot load
+as they are. The adapter bundles the class and what it imports with esbuild
+when it is first used, and replaces two modules that the DevTools build
+generates, and the package therefore lacks, with stubs;
+[`adapters/chrome-devtools.js`](adapters/chrome-devtools.js) describes how.
+`esbuild` is in `package.json` for this only. It is not a column.
 
 Rollup is a bundler, not a library for reading source maps, and it has no
 API for looking a position up. What it does have is its own code for tracing a
@@ -246,11 +261,15 @@ and not a problem with a test:
   ignore-list tests are invalid maps, which only need to be loaded.
 - **`source-map` fails `ignoreListValid1`.** The library reads only the older
   `x_google_ignoreList` field, not `ignoreList`.
-- **`source-map` and `trace-mapping` fail `sourcesNullSourcesContentNonNull`.**
-  For a `null` entry in `sources`, the test expects a lookup to report no
-  source. `source-map` reports a source named `null` and `trace-mapping`
-  reports an empty one, each resolved against the map's URL. The adapters pass
-  these through unchanged.
+- **`source-map`, `trace-mapping`, and `chrome-devtools` fail
+  `sourcesNullSourcesContentNonNull`.** For a `null` entry in `sources`, the
+  test expects a lookup to report no source. `source-map` and
+  `chrome-devtools` report a source named `null` and `trace-mapping` reports
+  an empty one, each resolved against the map's URL. The adapters pass these
+  through unchanged.
+- **`chrome-devtools` is the only consumer to reject
+  `invalidMappingSegmentWithZeroFields` and `ignoreListWrongType3`,** and the
+  only one to accept `indexMapMissingMap`.
 - **`rollup` is `unsupported` on `ignoreListValid1`.** Rollup does not read
   the ignore list of a map it is given. It only writes one, from its
   `sourcemapIgnoreList` option.
@@ -260,11 +279,12 @@ and not a problem with a test:
 - **`rollup` accepts most invalid maps.** It does not validate the maps it is
   given. Where it does reject one, that is usually a `TypeError` from using a
   field of the wrong type, not a deliberate check.
-- **Every consumer fails four of the `range-mappings` tests**
-  (`rangeMappingsVLQContinuationBit`, `rangeMappingsSimple`,
-  `rangeMappingsMultipleMappings`, `rangeMappingsNewline`). None of them
-  implements the proposal yet. The other valid tests in that suite pass because
-  their expectations happen to hold without range mappings.
+- **Every consumer but `chrome-devtools` fails four of the `range-mappings`
+  tests** (`rangeMappingsVLQContinuationBit`, `rangeMappingsSimple`,
+  `rangeMappingsMultipleMappings`, `rangeMappingsNewline`). DevTools
+  implements the proposal; the others do not yet. For them, the other valid
+  tests in that suite pass because their expectations happen to hold without
+  range mappings.
 
 ## Results format
 
