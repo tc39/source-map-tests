@@ -25,3 +25,11 @@ updates:
         update-types:
           - minor
           - patch
+
+  # The source map consumers that the consumer matrix runs the tests against.
+  # Not grouped: each update's pull request shows which results that one
+  # consumer's new version changes.
+  - package-ecosystem: npm
+    directory: /consumers
+    schedule:
+      interval: weekly
